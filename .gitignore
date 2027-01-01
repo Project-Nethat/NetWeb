@@ -1,0 +1,22 @@
+# Build artifacts
+build/
+bin/
+*.o
+*.a
+*.so
+
+# Capture files
+*.pcap
+*.pcapng
+
+# Python cache & runtime script logs
+__pycache__/
+*.pyc
+*.jsonl
+
+# Editor / OS files
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
