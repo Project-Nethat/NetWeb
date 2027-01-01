@@ -338,18 +338,31 @@ static void *bootstrap_thread_main(void *arg) {
              "Installing base tools (build-base, python3, curl, tcpdump, iproute2, iw)…");
     pthread_mutex_unlock(&am->lock);
 
-    char *apk_argv[] = {
-        "bwrap",
-        "--unshare-user", "--uid", "0", "--gid", "0",
-        "--share-net",
-        "--bind", am->rootfs_dir, "/",
-        "--dev", "/dev",
-        "--proc", "/proc",
-        "--bind", am->workspace_dir, "/workspace",
-        "/sbin/apk", "add", "--no-cache",
-        "build-base", "python3", "curl", "tcpdump", "iproute2", "iw",
-        NULL
-    };
+    char *apk_argv[24];
+    int ai = 0;
+    apk_argv[ai++] = "bwrap";
+    if (geteuid() != 0) {
+        apk_argv[ai++] = "--unshare-user";
+        apk_argv[ai++] = "--uid";
+        apk_argv[ai++] = "0";
+        apk_argv[ai++] = "--gid";
+        apk_argv[ai++] = "0";
+    }
+    apk_argv[ai++] = "--share-net";
+    apk_argv[ai++] = "--bind"; apk_argv[ai++] = am->rootfs_dir; apk_argv[ai++] = "/";
+    apk_argv[ai++] = "--dev";  apk_argv[ai++] = "/dev";
+    apk_argv[ai++] = "--proc"; apk_argv[ai++] = "/proc";
+    apk_argv[ai++] = "--bind"; apk_argv[ai++] = am->workspace_dir; apk_argv[ai++] = "/workspace";
+    apk_argv[ai++] = "/sbin/apk";
+    apk_argv[ai++] = "add";
+    apk_argv[ai++] = "--no-cache";
+    apk_argv[ai++] = "build-base";
+    apk_argv[ai++] = "python3";
+    apk_argv[ai++] = "curl";
+    apk_argv[ai++] = "tcpdump";
+    apk_argv[ai++] = "iproute2";
+    apk_argv[ai++] = "iw";
+    apk_argv[ai++] = NULL;
     int apk_rc = run_cmd(apk_argv);
 
     pthread_mutex_lock(&am->lock);

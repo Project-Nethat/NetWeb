@@ -348,6 +348,12 @@
   display: flex;
 }
 
+.term-viewport, .term-row {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
 /* Forms inside Interfaces / Rules / Python views */
 .form-grid {
   display: grid;

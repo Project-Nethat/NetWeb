@@ -263,25 +263,32 @@ int pty_mgr_create_session(pty_mgr_t *pm,
         setenv("NETHAT_API", pm->alpine->api_url, 1);
 
         if (strcmp(use_mode, "alpine") == 0) {
-            char *argv[] = {
-                "bwrap",
-                "--unshare-user", "--uid", "0", "--gid", "0",
-                "--bind", pm->alpine->rootfs_dir, "/",
-                "--dev", "/dev",
-                "--proc", "/proc",
-                "--tmpfs", "/tmp",
-                "--bind", pm->alpine->workspace_dir, "/workspace",
-                "--bind", pm->alpine->packets_dir, "/nethat/packets",
-                "--share-net",
-                "--die-with-parent",
-                "--chdir", "/workspace",
-                "--setenv", "TERM", "xterm-256color",
-                "--setenv", "HOME", "/root",
-                "--setenv", "PATH", "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                "--setenv", "NETHAT_API", pm->alpine->api_url,
-                "/bin/sh", "-l",
-                NULL
-            };
+            char *argv[36];
+            int ai = 0;
+            argv[ai++] = "bwrap";
+            if (geteuid() != 0) {
+                argv[ai++] = "--unshare-user";
+                argv[ai++] = "--uid";
+                argv[ai++] = "0";
+                argv[ai++] = "--gid";
+                argv[ai++] = "0";
+            }
+            argv[ai++] = "--bind"; argv[ai++] = pm->alpine->rootfs_dir; argv[ai++] = "/";
+            argv[ai++] = "--dev";  argv[ai++] = "/dev";
+            argv[ai++] = "--proc"; argv[ai++] = "/proc";
+            argv[ai++] = "--tmpfs"; argv[ai++] = "/tmp";
+            argv[ai++] = "--bind"; argv[ai++] = pm->alpine->workspace_dir; argv[ai++] = "/workspace";
+            argv[ai++] = "--bind"; argv[ai++] = pm->alpine->packets_dir; argv[ai++] = "/nethat/packets";
+            argv[ai++] = "--share-net";
+            argv[ai++] = "--die-with-parent";
+            argv[ai++] = "--chdir"; argv[ai++] = "/workspace";
+            argv[ai++] = "--setenv"; argv[ai++] = "TERM"; argv[ai++] = "xterm-256color";
+            argv[ai++] = "--setenv"; argv[ai++] = "HOME"; argv[ai++] = "/root";
+            argv[ai++] = "--setenv"; argv[ai++] = "PATH"; argv[ai++] = "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+            argv[ai++] = "--setenv"; argv[ai++] = "NETHAT_API"; argv[ai++] = pm->alpine->api_url;
+            argv[ai++] = "/bin/sh";
+            argv[ai++] = "-l";
+            argv[ai++] = NULL;
             execvp("bwrap", argv);
             _exit(127);
         } else {

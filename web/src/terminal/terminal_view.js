@@ -71,10 +71,42 @@ export function createTerminalWidget({ onInput, onResize, contextMenu, onRestart
     }
   }
 
+  function copySelection() {
+    const sel = window.getSelection()?.toString() || '';
+    if (!sel) return false;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(sel).catch(() => {});
+    } else {
+      try { document.execCommand('copy'); } catch { /* ignore */ }
+    }
+    return true;
+  }
+
+  async function pasteFromClipboard() {
+    if (navigator.clipboard?.readText) {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) { onInput?.(txt); return; }
+      } catch { /* fall through to prompt */ }
+    }
+    const manual = window.prompt('Paste text to send to terminal:');
+    if (manual) onInput?.(manual);
+  }
+
   viewport.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'V') return; // let paste fire
-    if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'C') return; // let copy fire
-    if (e.altKey) return; // let Alt+1..6 switch views
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toUpperCase() === 'V') return; // let browser paste fire
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'v') return; // let browser paste fire
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toUpperCase() === 'C') {
+      e.preventDefault();
+      copySelection();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'c' && (window.getSelection()?.toString() || '')) {
+      e.preventDefault();
+      copySelection();
+      return;
+    }
+    if (e.altKey) return; // let Alt+1..8 switch views
     const seq = encodeKeyEvent(e);
     if (seq !== null) {
       e.preventDefault();
@@ -87,6 +119,7 @@ export function createTerminalWidget({ onInput, onResize, contextMenu, onRestart
     const txt = e.clipboardData?.getData('text');
     if (txt) {
       e.preventDefault();
+      e.stopPropagation();
       onInput?.(txt);
     }
   });
@@ -96,18 +129,12 @@ export function createTerminalWidget({ onInput, onResize, contextMenu, onRestart
       {
         label: 'Copy Selection',
         icon: 'copy',
-        action: () => {
-          const sel = window.getSelection()?.toString();
-          if (sel) navigator.clipboard?.writeText(sel);
-        },
+        action: copySelection,
       },
       {
         label: 'Paste',
         icon: 'download',
-        action: async () => {
-          const txt = await navigator.clipboard?.readText?.();
-          if (txt) onInput?.(txt);
-        },
+        action: pasteFromClipboard,
       },
       { type: 'separator' },
       { label: 'Send Ctrl+C', icon: 'stop', action: () => onInput?.('\x03') },

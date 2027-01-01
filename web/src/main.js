@@ -351,6 +351,21 @@ commands.register({
   },
 });
 commands.register({
+  id: 'terminal.paste',
+  run: async () => {
+    let txt = '';
+    if (navigator.clipboard?.readText) {
+      try { txt = await navigator.clipboard.readText(); } catch { /* ignore */ }
+    }
+    if (!txt) txt = window.prompt('Paste text to send to active terminal:') || '';
+    if (!txt) return;
+    const sid = store.getState().terminal?.pty?.id || 0;
+    await drivers.terminal.sendText(sid, txt).catch((err) => {
+      store.setState({ alert: { kind: 'err', text: err.message } });
+    });
+  },
+});
+commands.register({
   id: 'terminal.upload',
   run: () => {
     const inp = document.createElement('input');
