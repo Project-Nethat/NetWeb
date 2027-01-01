@@ -9,6 +9,15 @@ export function createTerminalDriver(http, baseUrl = '') {
     listSessions: () => http.get('/api/terminal/sessions'),
     bootstrapAlpine: () => http.post('/api/terminal/alpine/bootstrap', {}),
     syncPackets: () => http.post('/api/terminal/sync-packets', {}),
+    uploadFile: async (destPath, file) => {
+      const res = await fetch(`${baseUrl}/api/terminal/upload?path=${encodeURIComponent(destPath)}`, {
+        method: 'POST',
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    },
     start: (mode = 'alpine', cols = 100, rows = 28, name = '') =>
       http.post('/api/terminal/start', { mode, cols, rows, name }),
     stop: (id = 0) => http.post('/api/terminal/stop', { id }),

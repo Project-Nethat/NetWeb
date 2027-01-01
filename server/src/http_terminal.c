@@ -184,11 +184,42 @@ static void handle_terminal_stream(int fd,
     sb_free(&sb);
 }
 
+static void query_str(const char *query, const char *key, char *out, size_t out_sz) {
+    out[0] = '\0';
+    if (!query || !key) return;
+    size_t klen = strlen(key);
+    const char *p = query;
+    while (*p) {
+        if (strncmp(p, key, klen) == 0 && p[klen] == '=') {
+            const char *v = p + klen + 1;
+            size_t i = 0;
+            while (*v && *v != '&' && i + 1 < out_sz) {
+                if (*v == '%' && v[1] && v[2]) {
+                    char hex[3] = { v[1], v[2], '\0' };
+                    out[i++] = (char)strtol(hex, NULL, 16);
+                    v += 3;
+                } else if (*v == '+') {
+                    out[i++] = ' ';
+                    v++;
+                } else {
+                    out[i++] = *v++;
+                }
+            }
+            out[i] = '\0';
+            return;
+        }
+        p = strchr(p, '&');
+        if (!p) break;
+        p++;
+    }
+}
+
 int handle_terminal_route(int fd,
                           const char *method,
                           const char *target,
                           const char *query,
                           const char *body,
+                          size_t body_len,
                           alpine_mgr_t *alpine,
                           pty_mgr_t *pty,
                           capture_mgr_t *mgr,
@@ -217,6 +248,45 @@ int handle_terminal_route(int fd,
         strbuf_t sb;
         sb_init(&sb);
         sb_append_str(&sb, "{\"ok\":true,\"path\":\"/nethat/packets/latest.json\"}");
+        nh_send_json(fd, 200, "OK", &sb);
+        sb_free(&sb);
+        return 1;
+    }
+    if (strcmp(method, "POST") == 0 && strcmp(target, "/api/terminal/upload") == 0) {
+        char req_path[256];
+        query_str(query, "path", req_path, sizeof(req_path));
+        if (req_path[0] == '\0') {
+            nh_send_json_error(fd, 400, "Bad Request", "missing 'path' query parameter");
+            return 1;
+        }
+        if (strstr(req_path, "..") != NULL) {
+            nh_send_json_error(fd, 400, "Bad Request", "path traversal ('..') is not allowed");
+            return 1;
+        }
+        char host_path[768];
+        if (strncmp(req_path, "/workspace/", 11) == 0) {
+            snprintf(host_path, sizeof(host_path), "%s/%s", alpine->workspace_dir, req_path + 11);
+        } else if (req_path[0] == '/') {
+            snprintf(host_path, sizeof(host_path), "%s%s", alpine->rootfs_dir, req_path);
+        } else {
+            snprintf(host_path, sizeof(host_path), "%s/%s", alpine->workspace_dir, req_path);
+        }
+        FILE *fp = fopen(host_path, "wb");
+        if (!fp) {
+            nh_send_json_error(fd, 400, "Bad Request", "cannot open destination path in Alpine filesystem (ensure parent directory exists)");
+            return 1;
+        }
+        if (body_len > 0 && body != NULL && fwrite(body, 1, body_len, fp) != body_len) {
+            fclose(fp);
+            nh_send_json_error(fd, 500, "Internal Server Error", "failed to write uploaded file");
+            return 1;
+        }
+        fclose(fp);
+        strbuf_t sb;
+        sb_init(&sb);
+        sb_append_str(&sb, "{\"ok\":true,\"path\":");
+        sb_append_json_str(&sb, (req_path[0] == '/') ? req_path : "/workspace");
+        sb_append_fmt(&sb, ",\"bytes\":%zu}", body_len);
         nh_send_json(fd, 200, "OK", &sb);
         sb_free(&sb);
         return 1;

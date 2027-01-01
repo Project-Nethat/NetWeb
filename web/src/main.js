@@ -351,6 +351,26 @@ commands.register({
   },
 });
 commands.register({
+  id: 'terminal.upload',
+  run: () => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.addEventListener('change', async () => {
+      const file = inp.files?.[0];
+      if (!file) return;
+      const dest = window.prompt('Destination path inside Alpine filesystem:', `/workspace/${file.name}`);
+      if (!dest || !dest.trim()) return;
+      try {
+        const res = await drivers.terminal.uploadFile(dest.trim(), file);
+        store.setState({ alert: { kind: 'ok', text: `Uploaded ${file.name} (${res.bytes} bytes) to Alpine:${res.path}` } });
+      } catch (err) {
+        store.setState({ alert: { kind: 'err', text: err.message } });
+      }
+    });
+    inp.click();
+  },
+});
+commands.register({
   id: 'terminal.syncPackets',
   run: async () => {
     try {

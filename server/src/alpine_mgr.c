@@ -315,9 +315,35 @@ static void *bootstrap_thread_main(void *arg) {
     alpine_install_helpers(am, am->api_url);
 
     pthread_mutex_lock(&am->lock);
-    am->state = ALPINE_READY;
     snprintf(am->message, sizeof(am->message),
-             "Alpine Linux %s ready (apk enabled inside bubblewrap userns)", am->version);
+             "Installing base tools (build-base, python3, curl, tcpdump, iproute2, iw)…");
+    pthread_mutex_unlock(&am->lock);
+
+    char *apk_argv[] = {
+        "bwrap",
+        "--unshare-user", "--uid", "0", "--gid", "0",
+        "--share-net",
+        "--bind", am->rootfs_dir, "/",
+        "--dev", "/dev",
+        "--proc", "/proc",
+        "--bind", am->workspace_dir, "/workspace",
+        "/sbin/apk", "add", "--no-cache",
+        "build-base", "python3", "curl", "tcpdump", "iproute2", "iw",
+        NULL
+    };
+    int apk_rc = run_cmd(apk_argv);
+
+    pthread_mutex_lock(&am->lock);
+    am->state = ALPINE_READY;
+    if (apk_rc == 0) {
+        snprintf(am->message, sizeof(am->message),
+                 "Alpine Linux %s ready (build-base, python3, curl, tcpdump, iproute2, iw installed)",
+                 am->version);
+    } else {
+        snprintf(am->message, sizeof(am->message),
+                 "Alpine Linux %s ready (apk enabled; base tools install skipped/offline)",
+                 am->version);
+    }
     am->last_error[0] = '\0';
     am->thread_active = 0;
     pthread_mutex_unlock(&am->lock);

@@ -935,7 +935,7 @@ static void *conn_thread_main(void *arg) {
         query++;
     }
 
-    if (handle_terminal_route(fd, method, target, query, body,
+    if (handle_terminal_route(fd, method, target, query, body, body_len,
                               &server->alpine, &server->pty, &server->mgr,
                               &server->stop_flag)) {
         /* handled */

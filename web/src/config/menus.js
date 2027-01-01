@@ -76,6 +76,7 @@ export function buildMenus({ commands, store }) {
         item('terminal.startHost', 'Start Host Shell', 'box', ''),
         { type: 'separator' },
         item('terminal.stop', 'Stop PTY Session', 'stop', ''),
+        item('terminal.upload', 'Upload File to Alpine…', 'download', ''),
         item('terminal.syncPackets', 'Export latest.json to /nethat/packets', 'refresh', ''),
       ],
     },

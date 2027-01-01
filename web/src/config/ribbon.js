@@ -131,6 +131,7 @@ export function getRibbonGroups(activeView, state) {
       {
         label: 'Platform Bridge',
         actions: [
+          { label: 'Upload File…', icon: 'download', cmd: 'terminal.upload' },
           { label: 'Sync Packets', icon: 'refresh', cmd: 'terminal.syncPackets' },
           { label: 'Refresh', icon: 'activity', cmd: 'terminal.refreshStatus', ghost: true },
         ],
