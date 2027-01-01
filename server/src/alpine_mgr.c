@@ -218,13 +218,32 @@ int alpine_mgr_init(alpine_mgr_t *am, const char *base_dir, const char *api_url)
         snprintf(am->base_dir, sizeof(am->base_dir), "%s", base_dir);
     } else {
         const char *env = getenv("NETHAT_ALPINE_DIR");
-        const char *home = getenv("HOME");
         if (env != NULL && env[0] != '\0') {
             snprintf(am->base_dir, sizeof(am->base_dir), "%s", env);
-        } else if (home != NULL && home[0] != '\0') {
-            snprintf(am->base_dir, sizeof(am->base_dir), "%s/.nethat/alpine", home);
         } else {
-            snprintf(am->base_dir, sizeof(am->base_dir), ".nethat/alpine");
+            /* Store Alpine rootfs/workspace inside the NetHat project directory rather than
+               $HOME, so running with `sudo` uses the same workspace as the normal user. */
+            char exe[512];
+            ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+            int resolved = 0;
+            if (n > 0) {
+                exe[n] = '\0';
+                char *slash = strrchr(exe, '/');
+                if (slash) {
+                    *slash = '\0';
+                    char parent[512];
+                    snprintf(parent, sizeof(parent), "%s", exe);
+                    char *pslash = strrchr(parent, '/');
+                    if (pslash && strcmp(pslash + 1, "bin") == 0) {
+                        *pslash = '\0';
+                    }
+                    snprintf(am->base_dir, sizeof(am->base_dir), "%s/.nethat/alpine", parent);
+                    resolved = 1;
+                }
+            }
+            if (!resolved) {
+                snprintf(am->base_dir, sizeof(am->base_dir), ".nethat/alpine");
+            }
         }
     }
 

@@ -36,7 +36,179 @@
 #define MAX_EAPOL_LEN      512
 #define MAX_FRAME_LEN      4096
 
-/* Stub/hook: replace body or link your own implementation. */
+/* ---------------- Pure C11 SHA-1 / HMAC-SHA1 / PBKDF2 / PRF-512 ---------------- */
+
+static uint32_t rol32(uint32_t v, int n) {
+    return (v << n) | (v >> (32 - n));
+}
+
+typedef struct {
+    uint32_t state[5];
+    uint64_t count;
+    uint8_t  buf[64];
+} sha1_ctx_t;
+
+static void sha1_transform(uint32_t state[5], const uint8_t block[64]) {
+    uint32_t w[80];
+    for (int i = 0; i < 16; i++) {
+        w[i] = ((uint32_t)block[i * 4] << 24) |
+               ((uint32_t)block[i * 4 + 1] << 16) |
+               ((uint32_t)block[i * 4 + 2] << 8) |
+               ((uint32_t)block[i * 4 + 3]);
+    }
+    for (int i = 16; i < 80; i++) {
+        w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    }
+    uint32_t a = state[0], b = state[1], c = state[2], d = state[3], e = state[4];
+    for (int i = 0; i < 80; i++) {
+        uint32_t f, k;
+        if (i < 20)      { f = (b & c) | ((~b) & d);           k = 0x5A827999u; }
+        else if (i < 40) { f = b ^ c ^ d;                      k = 0x6ED9EBA1u; }
+        else if (i < 60) { f = (b & c) | (b & d) | (c & d);    k = 0x8F1BBCDCu; }
+        else             { f = b ^ c ^ d;                      k = 0xCA62C1D6u; }
+        uint32_t tmp = rol32(a, 5) + f + e + k + w[i];
+        e = d; d = c; c = rol32(b, 30); b = a; a = tmp;
+    }
+    state[0] += a; state[1] += b; state[2] += c; state[3] += d; state[4] += e;
+}
+
+static void sha1_init(sha1_ctx_t *ctx) {
+    ctx->state[0] = 0x67452301u;
+    ctx->state[1] = 0xEFCDAB89u;
+    ctx->state[2] = 0x98BADCFEu;
+    ctx->state[3] = 0x10325476u;
+    ctx->state[4] = 0xC3D2E1F0u;
+    ctx->count = 0;
+}
+
+static void sha1_update(sha1_ctx_t *ctx, const uint8_t *data, size_t len) {
+    size_t idx = (size_t)(ctx->count & 63u);
+    ctx->count += len;
+    size_t i = 0;
+    if (idx > 0 && idx + len >= 64) {
+        memcpy(ctx->buf + idx, data, 64 - idx);
+        sha1_transform(ctx->state, ctx->buf);
+        i = 64 - idx;
+        idx = 0;
+    }
+    while (i + 64 <= len) {
+        sha1_transform(ctx->state, data + i);
+        i += 64;
+    }
+    if (i < len) {
+        memcpy(ctx->buf + idx, data + i, len - i);
+    }
+}
+
+static void sha1_final(sha1_ctx_t *ctx, uint8_t digest[20]) {
+    uint64_t total_bits = ctx->count * 8u;
+    uint8_t pad = 0x80;
+    sha1_update(ctx, &pad, 1);
+    uint8_t zero = 0;
+    while ((ctx->count & 63u) != 56u) {
+        sha1_update(ctx, &zero, 1);
+    }
+    uint8_t len_be[8];
+    for (int i = 0; i < 8; i++) {
+        len_be[i] = (uint8_t)((total_bits >> ((7 - i) * 8)) & 0xFFu);
+    }
+    sha1_update(ctx, len_be, 8);
+    for (int i = 0; i < 5; i++) {
+        digest[i * 4]     = (uint8_t)((ctx->state[i] >> 24) & 0xFFu);
+        digest[i * 4 + 1] = (uint8_t)((ctx->state[i] >> 16) & 0xFFu);
+        digest[i * 4 + 2] = (uint8_t)((ctx->state[i] >> 8) & 0xFFu);
+        digest[i * 4 + 3] = (uint8_t)(ctx->state[i] & 0xFFu);
+    }
+}
+
+static void hmac_sha1(const uint8_t *key, size_t key_len,
+                      const uint8_t *msg, size_t msg_len,
+                      uint8_t out[20]) {
+    uint8_t k_pad[64];
+    memset(k_pad, 0, sizeof(k_pad));
+    if (key_len > 64) {
+        sha1_ctx_t c;
+        sha1_init(&c);
+        sha1_update(&c, key, key_len);
+        sha1_final(&c, k_pad);
+    } else if (key_len > 0) {
+        memcpy(k_pad, key, key_len);
+    }
+
+    uint8_t ipad[64], opad[64];
+    for (int i = 0; i < 64; i++) {
+        ipad[i] = k_pad[i] ^ 0x36u;
+        opad[i] = k_pad[i] ^ 0x5Cu;
+    }
+
+    uint8_t inner[20];
+    sha1_ctx_t ctx;
+    sha1_init(&ctx);
+    sha1_update(&ctx, ipad, 64);
+    sha1_update(&ctx, msg, msg_len);
+    sha1_final(&ctx, inner);
+
+    sha1_init(&ctx);
+    sha1_update(&ctx, opad, 64);
+    sha1_update(&ctx, inner, 20);
+    sha1_final(&ctx, out);
+}
+
+static void pbkdf2_sha1_pmk(const char *pass, size_t pass_len,
+                            const uint8_t *ssid, size_t ssid_len,
+                            uint8_t pmk[32]) {
+    uint8_t salt[36];
+    if (ssid_len > 32) ssid_len = 32;
+    memcpy(salt, ssid, ssid_len);
+
+    for (uint32_t block = 1; block <= 2; block++) {
+        salt[ssid_len]     = 0;
+        salt[ssid_len + 1] = 0;
+        salt[ssid_len + 2] = 0;
+        salt[ssid_len + 3] = (uint8_t)block;
+
+        uint8_t u[20], t[20];
+        hmac_sha1((const uint8_t *)pass, pass_len, salt, ssid_len + 4, u);
+        memcpy(t, u, 20);
+        for (int iter = 1; iter < 4096; iter++) {
+            hmac_sha1((const uint8_t *)pass, pass_len, u, 20, u);
+            for (int j = 0; j < 20; j++) t[j] ^= u[j];
+        }
+        if (block == 1) memcpy(pmk, t, 20);
+        else memcpy(pmk + 20, t, 12);
+    }
+}
+
+/* IEEE 802.11i PRF-512 to derive PTK (first 16 bytes = KCK). */
+static void wpa2_prf_kck(const uint8_t pmk[32],
+                         const uint8_t aa[6], const uint8_t spa[6],
+                         const uint8_t anonce[32], const uint8_t snonce[32],
+                         uint8_t kck[16]) {
+    static const char label[] = "Pairwise key expansion";
+    uint8_t data[23 + 76 + 1];
+    memcpy(data, label, sizeof(label)); /* includes NUL terminator (23 bytes) */
+
+    uint8_t *p = data + sizeof(label);
+    if (memcmp(aa, spa, 6) < 0) {
+        memcpy(p, aa, 6); memcpy(p + 6, spa, 6);
+    } else {
+        memcpy(p, spa, 6); memcpy(p + 6, aa, 6);
+    }
+    p += 12;
+
+    if (memcmp(anonce, snonce, 32) < 0) {
+        memcpy(p, anonce, 32); memcpy(p + 32, snonce, 32);
+    } else {
+        memcpy(p, snonce, 32); memcpy(p + 32, anonce, 32);
+    }
+    p += 64;
+
+    *p = 0; /* counter = 0 yields first 20 bytes (covers 16-byte KCK) */
+    uint8_t digest[20];
+    hmac_sha1(pmk, 32, data, sizeof(data), digest);
+    memcpy(kck, digest, 16);
+}
+
 bool wpa2_verify_mic(const char    *passphrase,     size_t passphrase_len,
                      const uint8_t *ssid,           size_t ssid_len,
                      const uint8_t  aa[6],
@@ -45,13 +217,30 @@ bool wpa2_verify_mic(const char    *passphrase,     size_t passphrase_len,
                      const uint8_t  snonce[32],
                      const uint8_t *eapol_msg2,     size_t eapol_msg2_len,
                      const uint8_t  expected_mic[WPA2_EAPOL_MIC_LEN]) {
-    (void)passphrase; (void)passphrase_len;
-    (void)ssid; (void)ssid_len;
-    (void)aa; (void)spa;
-    (void)anonce; (void)snonce;
-    (void)eapol_msg2; (void)eapol_msg2_len;
-    (void)expected_mic;
-    return false;
+    if (!passphrase || !ssid || ssid_len == 0 || !eapol_msg2 || eapol_msg2_len < 99 || !expected_mic) {
+        return false;
+    }
+
+    uint8_t pmk[32];
+    pbkdf2_sha1_pmk(passphrase, passphrase_len, ssid, ssid_len, pmk);
+
+    uint8_t kck[16];
+    wpa2_prf_kck(pmk, aa, spa, anonce, snonce, kck);
+
+    /* Ensure MIC bytes [81..96] are zeroed on a local copy before HMAC-SHA1-128. */
+    uint8_t frame[MAX_EAPOL_LEN];
+    if (eapol_msg2_len > sizeof(frame)) return false;
+    memcpy(frame, eapol_msg2, eapol_msg2_len);
+    memset(frame + 81, 0, WPA2_EAPOL_MIC_LEN);
+
+    uint8_t full_mic[20];
+    hmac_sha1(kck, sizeof(kck), frame, eapol_msg2_len, full_mic);
+
+    uint8_t diff = 0;
+    for (size_t i = 0; i < WPA2_EAPOL_MIC_LEN; i++) {
+        diff |= (uint8_t)(full_mic[i] ^ expected_mic[i]);
+    }
+    return diff == 0;
 }
 
 /* Exact target variable structure requested by caller. */
