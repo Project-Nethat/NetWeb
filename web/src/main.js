@@ -188,6 +188,30 @@ commands.register({
   },
 });
 commands.register({
+  id: 'capture.upload',
+  run: () => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.pcap,.pcapng,.cap';
+    inp.addEventListener('change', async () => {
+      const file = inp.files?.[0];
+      if (!file) return;
+      try {
+        shell?.selectView('capture');
+        const res = await drivers.capture.uploadPcap(file);
+        captureView.setFileSource(res.path || file.name);
+        store.setState({
+          capture: res.status || { running: true, source: res.path, mode: 'file' },
+          alert: { kind: 'ok', text: `Uploaded and opened ${file.name}` },
+        });
+      } catch (err) {
+        store.setState({ alert: { kind: 'err', text: err.message } });
+      }
+    });
+    inp.click();
+  },
+});
+commands.register({
   id: 'capture.download',
   run: () => {
     const a = document.createElement('a');

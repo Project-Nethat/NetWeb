@@ -827,8 +827,10 @@ static size_t parse_content_length(const char *headers) {
 static int read_http_request(int fd,
                              char *method, size_t method_sz,
                              char *target, size_t target_sz,
-                             char **out_body) {
+                             char **out_body,
+                             size_t *out_body_len) {
     *out_body = NULL;
+    if (out_body_len) *out_body_len = 0;
     char buf[NH_MAX_REQ_HEADER];
     size_t total = 0;
     char *hdr_end = NULL;
@@ -902,6 +904,7 @@ static int read_http_request(int fd,
     }
     body[got] = '\0';
     *out_body = body;
+    if (out_body_len) *out_body_len = got;
     return 0;
 }
 
@@ -919,8 +922,9 @@ static void *conn_thread_main(void *arg) {
     char method[16];
     char target[1024];
     char *body = NULL;
+    size_t body_len = 0;
 
-    if (read_http_request(fd, method, sizeof(method), target, sizeof(target), &body) != 0) {
+    if (read_http_request(fd, method, sizeof(method), target, sizeof(target), &body, &body_len) != 0) {
         close(fd);
         return NULL;
     }
@@ -1140,6 +1144,33 @@ static void *conn_thread_main(void *arg) {
             sb_append_char(&sb, '}');
             send_json(fd, 200, "OK", &sb);
             sb_free(&sb);
+        }
+    } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/capture/upload") == 0) {
+        if (body == NULL || body_len < 24) {
+            send_json_error(fd, 400, "Bad Request", "invalid or empty .pcap file");
+        } else {
+            char up_path[256];
+            snprintf(up_path, sizeof(up_path), "/tmp/nethat_upload_%ld.pcap", (long)getpid());
+            FILE *fp = fopen(up_path, "wb");
+            if (!fp || fwrite(body, 1, body_len, fp) != body_len) {
+                if (fp) fclose(fp);
+                send_json_error(fd, 500, "Internal Server Error", "failed to write uploaded .pcap");
+            } else {
+                fclose(fp);
+                char err[256] = "";
+                if (capture_mgr_start(&server->mgr, up_path, 1, "", err, sizeof(err)) != 0) {
+                    send_json_error(fd, 400, "Bad Request", err);
+                } else {
+                    strbuf_t sb; sb_init(&sb);
+                    sb_append_str(&sb, "{\"ok\":true,\"path\":");
+                    sb_append_json_str(&sb, up_path);
+                    sb_append_str(&sb, ",\"status\":");
+                    capture_mgr_serialize_status_json(&server->mgr, &sb);
+                    sb_append_char(&sb, '}');
+                    send_json(fd, 200, "OK", &sb);
+                    sb_free(&sb);
+                }
+            }
         }
     } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/capture/download") == 0) {
         char src_path[256] = "";
