@@ -1295,8 +1295,24 @@ int nethat_server_create(const nethat_server_config_t *config,
     server->bedins = bedins_create();
     if (server->bedins != NULL) {
         char berr[128];
-        if (bedins_add_dir(server->bedins, "bedins_lib", berr, sizeof(berr)) >= 0) {
-            snprintf(server->bedins_path, sizeof(server->bedins_path), "%s", "bedins_lib");
+        char bpath[600] = "bedins_lib";
+        if (access(bpath, R_OK) != 0) {
+            char exe[512];
+            ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+            if (n > 0) {
+                exe[n] = '\0';
+                char *slash = strrchr(exe, '/');
+                if (slash) {
+                    *slash = '\0';
+                    snprintf(bpath, sizeof(bpath), "%s/../bedins_lib", exe);
+                    if (access(bpath, R_OK) != 0) {
+                        snprintf(bpath, sizeof(bpath), "%s/bedins_lib", exe);
+                    }
+                }
+            }
+        }
+        if (bedins_add_dir(server->bedins, bpath, berr, sizeof(berr)) >= 0) {
+            snprintf(server->bedins_path, sizeof(server->bedins_path), "%s", bpath);
         }
     }
     server->py = bedpy_create();

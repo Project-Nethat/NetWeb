@@ -118,6 +118,29 @@ int main(int argc, char **argv) {
         snprintf(cfg.host, sizeof(cfg.host), "%s", NETHAT_DEFAULT_HOST);
     }
 
+    /* If default relative 'web' isn't in CWD (e.g. launched via $PATH), resolve next to binary. */
+    if (access(cfg.web_dir, R_OK) != 0) {
+        char exe[512];
+        ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+        if (n > 0) {
+            exe[n] = '\0';
+            char *slash = strrchr(exe, '/');
+            if (slash) {
+                *slash = '\0';
+                char cand[600];
+                snprintf(cand, sizeof(cand), "%s/../web", exe);
+                if (access(cand, R_OK) == 0) {
+                    snprintf(cfg.web_dir, sizeof(cfg.web_dir), "%s", cand);
+                } else {
+                    snprintf(cand, sizeof(cand), "%s/web", exe);
+                    if (access(cand, R_OK) == 0) {
+                        snprintf(cfg.web_dir, sizeof(cfg.web_dir), "%s", cand);
+                    }
+                }
+            }
+        }
+    }
+
     char errbuf[256];
     nethat_server_t *server = NULL;
     if (nethat_server_create(&cfg, &server, errbuf, sizeof(errbuf)) != 0) {
