@@ -10,11 +10,8 @@ The Web Workbench, HTTP/SSE Server, Embedded Python Runtime (`bedpy`), Cross-Pla
 - **`web/`** — Zero-build Workbench/Ribbon SPA (`Capture`, `Analytics`, `Terminal`, `Interfaces`, `Rules`, `Bedpy`, `Inject`, `Help`) communicating solely through `web/src/drivers/`.
 - **`bedpy/`** — Multi-instance embedded Python 3 hook & REPL engine (`libbedpy.a`).
 - **`drivers/`** — Standalone C (`nethat_bridge.{h,c}`), Python (`nethat_sdk.py`), and Web (`*.js`) driver modules.
-- **`scripts/`** — Cross-platform interactive CLI installer & manager (`nethat_cli.py`, `install.sh`, `install.ps1`).
+- **`scripts/`** — Ready-to-run Python scripts (`eapol_handshake_logger.py`, `wifi_beacon_eapol_correlator.py`, `alpine_beacon_eapol_watch.py`).
 
-## Quick Setup
+## Installation
 
-```bash
-./scripts/install.sh setup --path      # Linux / WSL
-.\scripts\install.ps1 setup --path     # Windows PowerShell
-```
+Use the standalone native installer binary from **[Project-Nethat/Nethat-Installer](https://github.com/Project-Nethat/Nethat-Installer)**.
