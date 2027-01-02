@@ -156,7 +156,7 @@ function hexToBytesLocal(hex) {
  *   3. Raw Ethernet II EtherType table (`ETHERTYPE_TO_BEDCODE_ID`) & IPv4 protocol table (`IP_PROTO_TO_BEDCODE_ID`)
  */
 export function identifyTrailIdFromPacket(pkt) {
-  const btId = Number(pkt?.trs_tree?.bedcode_id || pkt?.bedcode_id || 0);
+  const btId = Number(pkt?.bedins_tree?.bedcode_id || pkt?.bedcode_id || 0);
   const raw = hexToBytesLocal(pkt?.hex || pkt?.raw_hex || '');
 
   // If bedins already resolved a specific leaf protocol (not just Radiotap/Ethernet wrapper), trust it.
@@ -201,7 +201,7 @@ export function extractBuilderFromPacket(pkt, schema) {
 
   const decodedMap = new Map();
   const tlvMap = new Map();
-  collectTreeFields(pkt?.trs_tree?.nodes || [], decodedMap, tlvMap);
+  collectTreeFields(pkt?.bedins_tree?.nodes || [], decodedMap, tlvMap);
 
   /* Also map a few C-decoder aliases if .trs missed something. */
   const fields = [];
@@ -292,7 +292,7 @@ export function extractActionBuilderFromPacket(pkt, targetSchema, action) {
 
   const decodedMap = new Map();
   const tlvMap = new Map();
-  collectTreeFields(pkt?.trs_tree?.nodes || [], decodedMap, tlvMap);
+  collectTreeFields(pkt?.bedins_tree?.nodes || [], decodedMap, tlvMap);
 
   const getOrig = (k) => {
     if (decodedMap.has(k)) return String(decodedMap.get(k)).trim();

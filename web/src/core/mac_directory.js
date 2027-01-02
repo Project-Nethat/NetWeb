@@ -26,7 +26,7 @@ export function describeMacFlags(mac) {
   return flags;
 }
 
-/** Recursively pull named field values from a packet's `.trs_tree` nodes. */
+/** Recursively pull named field values from a packet's `.bedins_tree` nodes. */
 function collectFields(nodes, out) {
   for (const n of nodes || []) {
     for (const f of n.fields || []) {
@@ -97,9 +97,9 @@ export function buildMacDirectory(packets = []) {
       if (srcEntry) dstEntry.peers.set(src, (dstEntry.peers.get(src) || 0) + 1);
     }
 
-    // Extract rich 802.11 metadata from `.trs_tree` and summary hints
+    // Extract rich 802.11 metadata from `.bedins_tree` and summary hints
     const fields = new Map();
-    collectFields(p.trs_tree?.nodes || [], fields);
+    collectFields(p.bedins_tree?.nodes || [], fields);
 
     if (srcEntry && (bid === 5010 || bid === 5021 || summary.includes('Beacon:') || summary.includes('Probe Response:'))) {
       srcEntry.isAp = true;

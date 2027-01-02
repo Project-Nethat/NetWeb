@@ -1411,8 +1411,8 @@ int nethat_server_create(const nethat_server_config_t *config,
     }
     server->py = bedpy_create();
     bedpy_set_stats_cb(server->py, py_stats_callback, &server->mgr);
-    server->mgr.trs_lock = &server->bedins_lock;
-    server->mgr.trs_ref = &server->bedins;
+    server->mgr.bedins_lock = &server->bedins_lock;
+    server->mgr.bedins_ref = &server->bedins;
     server->mgr.py = server->py;
 
     char api_url[128];

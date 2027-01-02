@@ -259,7 +259,7 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
       }
       return;
     }
-    const nodes = pkt.trs_tree?.nodes || pkt.trs?.nodes || [];
+    const nodes = pkt.bedins_tree?.nodes || pkt.bedins?.nodes || [];
     if (nodes.length === 0) {
       treeEl.appendChild(el('div', { class: 'empty-state', text: 'No .trs rule matched this packet. Switch to "C Decode" in the Ribbon to inspect the built-in decoder.' }));
       return;
