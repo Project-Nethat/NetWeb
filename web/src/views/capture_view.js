@@ -3,7 +3,9 @@ import { clear, el, escapeHtml } from '../core/dom.js';
 import { formatTimeUs, hexToBytes } from '../core/format.js';
 import { icon } from '../core/icons.js';
 import { identifyBedcodeIdFromPacket } from '../core/packet_to_builder.js';
+import { collectTranslatablePacketItems, isLikelyHexString, translateBytes } from '../core/translate_data.js';
 import { openFilterPresetPicker } from './filter_picker.js';
+import { openTranslateModal } from './translate_modal.js';
 
 export function createCaptureView({ store, drivers, commands, contextMenu }) {
   const modeSel = el('select', { class: 'select' }, [
@@ -160,6 +162,53 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
         hlEnd = hlStart >= 0 ? hlStart + (f.length || 0) : -1;
         renderDump(store.getState().selectedPacket, store.getState().dumpFormat);
       });
+      contextMenu.bindContextMenu(frow, () => {
+        const pkt = store.getState().selectedPacket;
+        const pktBytes = hexToBytes(pkt?.hex || pkt?.raw_hex || '');
+        const fOff = Number(f.offset || 0);
+        const fLen = Number(f.length || 0);
+        const valStr = String(f.value ?? '');
+        let fieldBytes = null;
+        if (isLikelyHexString(valStr)) {
+          fieldBytes = hexToBytes(valStr);
+        } else if (fLen > 0 && fOff >= 0 && fOff + fLen <= pktBytes.length) {
+          fieldBytes = pktBytes.slice(fOff, fOff + fLen);
+        }
+        const hexStr = fieldBytes
+          ? Array.from(fieldBytes, (b) => b.toString(16).padStart(2, '0')).join(' ')
+          : '';
+        return [
+          {
+            label: 'Translate / Decode Data',
+            icon: 'code',
+            disabled: !fieldBytes || fieldBytes.length === 0,
+            action: () => {
+              const tr = translateBytes(fieldBytes, f.label || f.key || '');
+              openTranslateModal({
+                title: `Translate Element: ${f.label || f.key}`,
+                items: [{
+                  title: `${node.name || node.layer || 'Node'} › ${f.label || f.key}`,
+                  offset: fOff,
+                  length: fieldBytes.length,
+                  hex: hexStr,
+                  ...tr,
+                }],
+              });
+            },
+          },
+          {
+            label: 'Copy Field Value',
+            icon: 'copy',
+            action: () => navigator.clipboard?.writeText(valStr),
+          },
+          {
+            label: 'Copy Field Hex',
+            icon: 'copy',
+            disabled: !hexStr,
+            action: () => navigator.clipboard?.writeText(hexStr),
+          },
+        ];
+      });
       kids.appendChild(frow);
     }
     for (const ch of node.children || []) kids.appendChild(buildTreeNode(ch));
@@ -290,6 +339,14 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
         return [
           { label: 'Follow Conversation', icon: 'activity', disabled: !p.src || !p.dst, action: () => commands.run('packet.followConversation', p) },
           { label: 'Packet Specific Actions', icon: 'send', submenu: actionSub },
+          {
+            label: 'Translate Unencrypted Data',
+            icon: 'code',
+            action: () => openTranslateModal({
+              title: `Packet #${p.id} — Unencrypted Data Translation`,
+              items: collectTranslatablePacketItems(p),
+            }),
+          },
           { label: 'Edit and Send', icon: 'code', action: () => commands.run('packet.editAndSend', p) },
           { type: 'separator' },
           { label: 'Copy Summary', icon: 'copy', action: () => commands.run('packet.copySummary') },
