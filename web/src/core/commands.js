@@ -16,7 +16,7 @@ export function createCommandRegistry() {
     run(id, ...args) {
       const cmd = cmds.get(id);
       if (!cmd) return;
-      if (typeof cmd.isEnabled === 'function' && !cmd.isEnabled()) return;
+      if (typeof cmd.isEnabled === 'function' && !cmd.isEnabled(...args)) return;
       cmd.run?.(...args);
     },
   };

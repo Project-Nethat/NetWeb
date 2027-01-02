@@ -284,9 +284,9 @@ commands.register({ id: 'dump.ascii', run: () => store.setState({ dumpFormat: 'a
 
 commands.register({
   id: 'packet.followConversation',
-  isEnabled: () => {
-    const p = store.getState().selectedPacket;
-    return !!(p && p.src && p.dst);
+  isEnabled: (explicitPkt) => {
+    const p = explicitPkt || store.getState().selectedPacket;
+    return !!(p && p.src);
   },
   run: (explicitPkt) => {
     const pkt = explicitPkt || store.getState().selectedPacket;
