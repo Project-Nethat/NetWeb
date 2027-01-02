@@ -269,8 +269,26 @@ export function extractActionBuilderFromPacket(pkt, targetSchema, action) {
   const base = extractBuilderFromPacket(pkt, targetSchema);
   if (!targetSchema || !Array.isArray(targetSchema.fields)) return base;
 
+  const srcId = identifyBedcodeIdFromPacket(pkt);
+  const targetId = Number(action?.target_id || targetSchema.bedcode_id);
+
   const map = new Map();
   for (const f of base.fields) map.set(f.key, f.value);
+
+  /* When transitioning to a different protocol/frame schema (e.g. Probe Req -> Probe Resp,
+     Beacon -> Deauth, Auth -> Deauth), never inherit the source packet's Frame Control,
+     Radiotap capture header, or protocol type/op/code/flags; use the target schema's defaults. */
+  if (targetId !== srcId) {
+    const targetOnlyKeys = new Set([
+      'fc', 'ethertype', 'proto', 'type', 'code', 'op', 'flags',
+      'rt_version', 'rt_pad', 'rt_len', 'rt_present', 'seq_ctrl',
+    ]);
+    for (const sf of targetSchema.fields) {
+      if (targetOnlyKeys.has(sf.name)) {
+        map.set(sf.name, sf.default !== undefined ? String(sf.default) : '');
+      }
+    }
+  }
 
   const decodedMap = new Map();
   const tlvMap = new Map();

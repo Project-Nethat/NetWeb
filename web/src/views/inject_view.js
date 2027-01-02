@@ -688,23 +688,32 @@ export function createInjectView({ store, drivers, contextMenu }) {
 
   const root = el('div', { class: 'split-v' }, [tabStrip, bodyWrap]);
 
+  let initPromise = null;
   async function initData() {
-    try {
-      const prevBid = (activeId && jobs.get(activeId)?.bedcode_id) || parseInt(schemaSel.value || '0', 10);
-      const sres = await drivers.inject.listSchemas();
-      schemas = Array.isArray(sres.schemas) ? sres.schemas : [];
-      clear(schemaSel);
-      for (const sc of schemas) {
-        schemaSel.appendChild(el('option', { value: String(sc.bedcode_id), text: `${sc.bedcode_id} · ${sc.name}` }));
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      try {
+        const prevBid = (activeId && jobs.get(activeId)?.bedcode_id) || parseInt(schemaSel.value || '0', 10);
+        const sres = await drivers.inject.listSchemas();
+        schemas = Array.isArray(sres.schemas) ? sres.schemas : [];
+        clear(schemaSel);
+        for (const sc of schemas) {
+          schemaSel.appendChild(el('option', { value: String(sc.bedcode_id), text: `${sc.bedcode_id} · ${sc.name}` }));
+        }
+        if (prevBid) schemaSel.value = String(prevBid);
+      } catch { /* ignore */ }
+      await syncJobs();
+      if (jobs.size === 0) await createWindow();
+      else if (!activeId) await selectWindow(jobs.keys().next().value);
+      else if (jobs.get(activeId)?.bedcode_id) {
+        schemaSel.value = String(jobs.get(activeId).bedcode_id);
+        if (!activeSchema) await loadSchemaFor(jobs.get(activeId).bedcode_id, false);
       }
-      if (prevBid) schemaSel.value = String(prevBid);
-    } catch { /* ignore */ }
-    await syncJobs();
-    if (jobs.size === 0) await createWindow();
-    else if (!activeId) await selectWindow(jobs.keys().next().value);
-    else if (jobs.get(activeId)?.bedcode_id) {
-      schemaSel.value = String(jobs.get(activeId).bedcode_id);
-      if (!activeSchema) await loadSchemaFor(jobs.get(activeId).bedcode_id, false);
+    })();
+    try {
+      await initPromise;
+    } finally {
+      initPromise = null;
     }
   }
 
@@ -721,6 +730,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
 
   async function openFromPacket(pkt) {
     if (!pkt) return;
+    await initData();
     if (schemas.length === 0) {
       try {
         const sres = await drivers.inject.listSchemas();
@@ -802,6 +812,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
 
   async function openFromAction(pkt, action) {
     if (!pkt || !action?.target_id) return;
+    await initData();
     if (schemas.length === 0) {
       try {
         const sres = await drivers.inject.listSchemas();
