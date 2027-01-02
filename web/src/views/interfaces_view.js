@@ -20,6 +20,16 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
     return /^(mon|wl|wlan)/i.test(it.name) || String(it.description || '').toLowerCase().includes('wireless') || String(it.description || '').toLowerCase().includes('monitor');
   }
 
+  function isPseudoCaptureDevice(it) {
+    if (!it || !it.name) return false;
+    return /^(any|nflog|nfqueue|dbus-system|dbus-session|bluetooth\d*|bluetooth-monitor)$/i.test(it.name);
+  }
+
+  function startCaptureOn(name) {
+    store.setState({ activeTab: 'capture', selectedIface: name });
+    commands.run('capture.start', { source: name });
+  }
+
   async function runIfaceAction(fn, okMsg) {
     try {
       await fn();
@@ -31,6 +41,15 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
   }
 
   function getMenuItems(it) {
+    if (isPseudoCaptureDevice(it)) {
+      return [
+        {
+          label: `Start Capture on ${it.name}`,
+          icon: 'play',
+          action: () => startCaptureOn(it.name),
+        },
+      ];
+    }
     const items = [
       {
         label: it.up ? 'Bring Interface DOWN' : 'Bring Interface UP',
@@ -92,6 +111,23 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
     }
     actionBar.classList.remove('hidden');
     actionBar.appendChild(el('strong', { class: 'mono', text: it.name }));
+
+    if (isPseudoCaptureDevice(it)) {
+      actionBar.appendChild(el('span', { class: 'chip ok', text: 'Capture Bus' }));
+      actionBar.appendChild(el('button', {
+        type: 'button',
+        class: 'btn btn-primary',
+        text: 'Start Capture',
+        onClick: () => startCaptureOn(it.name),
+      }));
+      actionBar.appendChild(el('span', {
+        class: 'muted',
+        style: 'font-size:11px;',
+        text: 'Capture-only bus/pseudo-device (not managed by ip link; start capture directly)',
+      }));
+      return;
+    }
+
     actionBar.appendChild(el('span', { class: `chip ${it.up ? 'ok' : ''}`, text: it.up ? 'UP' : 'DOWN' }));
 
     actionBar.appendChild(el('button', {
@@ -428,7 +464,10 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
         },
       }, [
         el('td', { class: 'mono', text: it.name }),
-        el('td', {}, [el('span', { class: `chip ${it.up ? 'ok' : ''}`, text: it.up ? 'UP' : 'DOWN' })]),
+        el('td', {}, [el('span', {
+          class: `chip ${(it.up || isPseudoCaptureDevice(it)) ? 'ok' : ''}`,
+          text: isPseudoCaptureDevice(it) ? 'Capture Bus' : (it.up ? 'UP' : 'DOWN'),
+        })]),
         el('td', { class: 'mono muted', text: (it.addresses || []).join(', ') || '—' }),
         el('td', { class: 'muted', text: it.description || '—' }),
       ]);
