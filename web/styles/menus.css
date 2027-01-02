@@ -2,7 +2,7 @@
 
 .popup-menu {
   position: fixed;
-  z-index: 200;
+  z-index: 500;
   min-width: 210px;
   padding: 4px;
   background: var(--surface-popup);

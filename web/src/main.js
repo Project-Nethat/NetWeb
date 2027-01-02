@@ -64,7 +64,7 @@ const contextMenu = createContextMenu();
 
 const captureView = createCaptureView({ store, drivers, commands, contextMenu });
 const activitiesView = createActivitiesView({ store, commands });
-const analyticsView = createAnalyticsView({ store });
+const analyticsView = createAnalyticsView({ store, contextMenu });
 const terminalView = createTerminalPageView({ store, drivers, commands, contextMenu });
 const interfacesView = createInterfacesView({ store, drivers, commands, contextMenu });
 const rulesView = createRulesView({ store, drivers, commands });
@@ -296,6 +296,7 @@ commands.register({
       addrB: pkt.dst,
       drivers,
       store,
+      contextMenu,
       onSelectPacket: (p) => {
         store.setState({ selectedPacket: p });
         shell?.selectView('capture');
