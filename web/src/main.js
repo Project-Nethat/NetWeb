@@ -69,7 +69,7 @@ const terminalView = createTerminalPageView({ store, drivers, commands, contextM
 const interfacesView = createInterfacesView({ store, drivers, commands, contextMenu });
 const rulesView = createRulesView({ store, drivers, commands });
 const pythonView = createPythonView({ store, drivers, contextMenu });
-const injectView = createInjectView({ store, drivers, contextMenu });
+const injectView = createInjectView({ store, drivers, contextMenu, commands });
 const helpView = createHelpView();
 
 const views = {

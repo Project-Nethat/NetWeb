@@ -9,13 +9,17 @@
  *   - Supports dynamic `{var}` arrays cycling simultaneously on each send
  */
 import { clear, el } from '../core/dom.js';
+import { formatTimeUs } from '../core/format.js';
 import { icon } from '../core/icons.js';
 import { openSchemaPicker } from './inject_picker.js';
 import { getHierarchyDoc } from '../config/protocol_hierarchy.js';
 import { extractActionBuilderFromPacket, extractBuilderFromPacket, identifyBedcodeIdFromPacket, recalcRadiotapFields } from '../core/packet_to_builder.js';
 import { validateInjectionConfig } from '../core/packet_validator.js';
+import { getExpectedReplyInfo } from '../core/inject_replies.js';
+import { collectTranslatablePacketItems } from '../core/translate_data.js';
+import { openTranslateModal } from './translate_modal.js';
 
-export function createInjectView({ store, drivers, contextMenu }) {
+export function createInjectView({ store, drivers, contextMenu, commands = null }) {
   const tabStrip = el('div', { class: 'term-tabs' });
   const bodyWrap = el('div', { class: 'split-v', style: 'flex:1 1 auto;' });
   const ifaceSel = el('select', { class: 'select', style: 'min-width:120px;' });
@@ -78,7 +82,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
     const hit = job.fields.find((f) => f.key === key);
     if (hit) hit.value = value;
     else job.fields.push({ key, value });
-    renderGuardrails();
+    renderGuardrails(); renderReplies();
   }
 
   function renderGuardrails() {
@@ -126,7 +130,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
             }
             renderFieldsPanel();
           }
-          renderGuardrails();
+          renderGuardrails(); renderReplies();
         },
       }) : null;
       guardrailStrip.appendChild(el('div', { class: 'guardrail-row' }, [
@@ -460,7 +464,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
         seedDefaults(job, activeSchema);
       }
       renderFieldsPanel();
-      renderGuardrails();
+      renderGuardrails(); renderReplies();
     } catch (err) {
       store.setState({ alert: { kind: 'err', text: err.message } });
     }
@@ -556,7 +560,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
 
   modeSel.addEventListener('change', () => {
     rawHexInp.classList.toggle('hidden', modeSel.value !== 'raw');
-    renderGuardrails();
+    renderGuardrails(); renderReplies();
   });
   ifaceSel.addEventListener('change', renderGuardrails);
   intervalInp.addEventListener('input', renderGuardrails);
@@ -686,6 +690,112 @@ export function createInjectView({ store, drivers, contextMenu }) {
     ]),
   ]));
 
+  const repliesTitle = el('span', { text: 'Replies' });
+  const repliesHint = el('span', { class: 'muted', style: 'font-size:11px;' });
+  const repliesCountChip = el('span', { class: 'chip info', text: '0' });
+  const repliesBody = el('tbody');
+  const repliesPane = el('div', { class: 'pane border-top hidden', style: 'min-height:170px;max-height:240px;' }, [
+    el('div', { class: 'pane-header' }, [
+      repliesTitle,
+      repliesCountChip,
+      repliesHint,
+    ]),
+    el('div', { class: 'pane-scroll' }, [
+      el('table', { class: 'data-table' }, [
+        el('thead', {}, [el('tr', {}, [
+          el('th', { text: '#' }),
+          el('th', { text: 'Time' }),
+          el('th', { text: 'Source' }),
+          el('th', { text: 'Destination' }),
+          el('th', { text: 'Proto' }),
+          el('th', { text: 'Len' }),
+          el('th', { text: 'Summary' }),
+        ])]),
+        repliesBody,
+      ]),
+    ]),
+  ]);
+
+  function renderReplies() {
+    const job = ensureLocalJob();
+    const info = getExpectedReplyInfo(job);
+    if (!info) {
+      repliesPane.classList.add('hidden');
+      return;
+    }
+    repliesPane.classList.remove('hidden');
+    const s = store.getState();
+    const pkts = Array.isArray(s.packets) ? s.packets : [];
+    const matched = pkts.filter((p) => info.match(p)).slice(-50).reverse();
+    const selId = s.selectedPacket?.id || 0;
+
+    repliesTitle.textContent = `Replies — ${info.title}`;
+    repliesCountChip.textContent = String(matched.length);
+    repliesHint.textContent = s.capture?.running
+      ? info.hint
+      : `${info.hint} · (start Capture on ${job.iface || 'interface'} for live replies)`;
+
+    clear(repliesBody);
+    if (matched.length === 0) {
+      repliesBody.appendChild(el('tr', {}, [
+        el('td', { colspan: '7', class: 'muted', style: 'text-align:center;padding:14px;', text: 'No matching replies captured yet.' }),
+      ]));
+      return;
+    }
+
+    for (const p of matched) {
+      const tr = el('tr', {
+        class: p.id === selId ? 'selected' : '',
+        onClick: () => store.setState({ selectedPacket: p }),
+      }, [
+        el('td', { class: 'mono', text: String(p.id) }),
+        el('td', { class: 'mono muted', text: formatTimeUs(p.ts_us || p.timestamp_us) }),
+        el('td', { text: p.src || '—' }),
+        el('td', { text: p.dst || '—' }),
+        el('td', {}, [el('span', { class: 'chip', text: p.protocol || 'UNK' })]),
+        el('td', { class: 'mono', text: String(p.wire_len || p.cap_len || p.captured_len || 0) }),
+        el('td', { class: 'selectable', text: p.summary || '' }),
+      ]);
+      if (contextMenu) {
+        contextMenu.bindContextMenu(tr, () => {
+          store.setState({ selectedPacket: p });
+          const bid = identifyBedcodeIdFromPacket(p);
+          const allSchemas = store.getState().schemas || schemas || [];
+          const sc = allSchemas.find((x) => Number(x.bedcode_id) === Number(bid));
+          const actions = Array.isArray(sc?.actions) ? sc.actions : [];
+          const actionSub = actions.length > 0
+            ? actions.map((act) => ({
+              label: act.label,
+              icon: 'send',
+              action: () => commands?.run('packet.runAction', p, act),
+            }))
+            : [{ label: 'No paired actions for this frame', disabled: true }];
+
+          return [
+            { label: 'Follow Conversation', icon: 'activity', disabled: !p.src || !p.dst, action: () => commands?.run('packet.followConversation', p) },
+            { label: 'Packet Specific Actions', icon: 'send', submenu: actionSub },
+            {
+              label: 'Translate Unencrypted Data',
+              icon: 'code',
+              action: () => openTranslateModal({
+                title: `Packet #${p.id} — Unencrypted Data Translation`,
+                items: collectTranslatablePacketItems(p),
+              }),
+            },
+            { label: 'Edit and Send', icon: 'code', action: () => commands?.run('packet.editAndSend', p) },
+            { type: 'separator' },
+            { label: 'Copy Summary', icon: 'copy', action: () => navigator.clipboard?.writeText(p.summary || '') },
+            { label: 'Copy Full JSON', icon: 'code', action: () => navigator.clipboard?.writeText(JSON.stringify(p, null, 2)) },
+            { label: 'Open Alpine Terminal', icon: 'terminal', action: () => commands?.run('nav.terminal') },
+          ];
+        });
+      }
+      repliesBody.appendChild(tr);
+    }
+  }
+
+  bodyWrap.appendChild(repliesPane);
+
   const root = el('div', { class: 'split-v' }, [tabStrip, bodyWrap]);
 
   let initPromise = null;
@@ -726,6 +836,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
       }
       if (prev) ifaceSel.value = prev;
     }
+    renderReplies();
   });
 
   async function openFromPacket(pkt) {
@@ -789,11 +900,11 @@ export function createInjectView({ store, drivers, contextMenu }) {
         if (schema) {
           schemaSel.value = String(schema.bedcode_id);
           renderFieldsPanel();
-          renderGuardrails();
+          renderGuardrails(); renderReplies();
           previewEl.textContent = `Loaded from captured packet #${pkt.id} (bedcode_id ${schema.bedcode_id} · ${schema.name}).\nOriginal hex (${Math.floor((pkt.hex || '').length / 2)} bytes):\n${pkt.hex || ''}`;
         } else {
           renderFieldsPanel();
-          renderGuardrails();
+          renderGuardrails(); renderReplies();
           previewEl.textContent = `No matching .bedins schema for packet #${pkt.id}; opened in Raw Hex mode.\n${pkt.hex || ''}`;
         }
         store.setState({
@@ -864,7 +975,7 @@ export function createInjectView({ store, drivers, contextMenu }) {
         renderVarsTable();
         schemaSel.value = String(schema.bedcode_id);
         renderFieldsPanel();
-        renderGuardrails();
+        renderGuardrails(); renderReplies();
         previewEl.textContent = `Action "${action.label}" from packet #${pkt.id}.\nFill any empty required fields, then click Build Hex or Send Once.`;
         store.setState({ alert: { kind: 'ok', text: `${action.label} pre-filled from packet #${pkt.id}.` } });
       }
