@@ -73,10 +73,17 @@
 }
 
 .menu-trigger:hover,
-.menu-trigger.open {
+.menu-trigger.open,
+.menu-trigger.active {
   background: var(--surface-hover);
   color: var(--text-primary);
   border-color: var(--border);
+}
+
+.menu-trigger.active {
+  background: var(--surface-ribbon);
+  border-bottom-color: transparent;
+  font-weight: 600;
 }
 
 .menu-bar-right {

@@ -1,4 +1,4 @@
-/** Ribbon tab definitions and contextual command groups per active view. */
+/** Ribbon tab definitions and Microsoft-Office-style per-menu Ribbon command groups. */
 
 export const RIBBON_TABS = [
   { id: 'capture',    label: 'Capture',    icon: 'radar',    shortcut: 'Alt+1' },
@@ -87,26 +87,15 @@ export function getRibbonGroups(activeView, state) {
           { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces', primary: true },
           { label: 'Rules Tree', icon: 'book', cmd: 'nav.rules' },
           { label: 'Reload .bedins', icon: 'refresh', cmd: 'rules.reload' },
+          { label: 'Bedpy Console', icon: 'code', cmd: 'nav.python' },
+          { label: 'Packet Injector', icon: 'send', cmd: 'nav.inject' },
           { label: 'Refresh All', icon: 'refresh', cmd: 'app.refreshAll' },
         ],
       },
     ];
   }
 
-  if (activeView === 'activities') {
-    return [
-      {
-        label: 'Network Activities',
-        actions: [
-          { label: 'Capture View', icon: 'radar', cmd: 'nav.capture', primary: true },
-          { label: 'Clear Log', icon: 'trash', cmd: 'activities.clear', danger: true },
-        ],
-      },
-    ];
-  }
-
-  if (activeView === 'capture') {
-    if (activeView === 'help') {
+  if (ribbonKey === 'help') {
     return [
       {
         label: 'Topics',
@@ -130,7 +119,42 @@ export function getRibbonGroups(activeView, state) {
     ];
   }
 
-  return [
+  if (ribbonKey === 'terminal') {
+    return [
+      {
+        label: 'Alpine Linux',
+        actions: [
+          {
+            label: state.terminal?.alpine?.state === 'ready' ? 'Alpine Ready' : 'Bootstrap Alpine',
+            icon: 'download',
+            cmd: 'terminal.bootstrap',
+            primary: state.terminal?.alpine?.state !== 'ready',
+            disabled: (s) => s.terminal?.alpine?.state === 'bootstrapping' || s.terminal?.alpine?.state === 'ready',
+          },
+          {
+            label: 'New Alpine',
+            icon: 'terminal',
+            cmd: 'terminal.startAlpine',
+            primary: state.terminal?.alpine?.state === 'ready',
+          },
+          { label: 'New Host', icon: 'box', cmd: 'terminal.startHost' },
+          { label: 'Stop Active', icon: 'stop', cmd: 'terminal.stop', danger: true, disabled: (s) => !s.terminal?.pty?.running },
+        ],
+      },
+      {
+        label: 'Platform Bridge',
+        actions: [
+          { label: 'Paste Text', icon: 'copy', cmd: 'terminal.paste' },
+          { label: 'Upload File…', icon: 'download', cmd: 'terminal.upload' },
+          { label: 'Sync Packets', icon: 'refresh', cmd: 'terminal.syncPackets' },
+          { label: 'Refresh', icon: 'activity', cmd: 'terminal.refreshStatus', ghost: true },
+        ],
+      },
+    ];
+  }
+
+  if (ribbonKey === 'capture') {
+    return [
       {
         label: 'Session',
         actions: [
@@ -176,90 +200,20 @@ export function getRibbonGroups(activeView, state) {
     ];
   }
 
-  if (activeView === 'terminal') {
-    if (activeView === 'help') {
+  if (ribbonKey === 'activities') {
     return [
       {
-        label: 'Topics',
+        label: 'Network Activities',
         actions: [
-          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('help.topic', 'quickstart') },
-          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('help.topic', 'wifi') },
-          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('help.topic', 'bpf') },
-          { label: '.bedins Rules', icon: 'book', onClick: () => state.commands?.run('help.topic', 'bedins') },
-          { label: 'Terminal & SDK', icon: 'terminal', onClick: () => state.commands?.run('help.topic', 'terminal') },
-          { label: 'Shortcuts & Safety', icon: 'info', onClick: () => state.commands?.run('help.topic', 'shortcuts') },
-        ],
-      },
-      {
-        label: 'Jump To',
-        actions: [
-          { label: 'Capture', icon: 'radar', cmd: 'nav.capture' },
-          { label: 'Injector', icon: 'send', cmd: 'nav.inject' },
-          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces' },
+          { label: 'Capture View', icon: 'radar', cmd: 'nav.capture', primary: true },
+          { label: 'Clear Log', icon: 'trash', cmd: 'activities.clear', danger: true },
         ],
       },
     ];
   }
 
-  return [
-      {
-        label: 'Alpine Linux',
-        actions: [
-          {
-            label: state.terminal?.alpine?.state === 'ready' ? 'Alpine Ready' : 'Bootstrap Alpine',
-            icon: 'download',
-            cmd: 'terminal.bootstrap',
-            primary: state.terminal?.alpine?.state !== 'ready',
-            disabled: (s) => s.terminal?.alpine?.state === 'bootstrapping' || s.terminal?.alpine?.state === 'ready',
-          },
-          {
-            label: 'New Alpine',
-            icon: 'terminal',
-            cmd: 'terminal.startAlpine',
-            primary: state.terminal?.alpine?.state === 'ready',
-          },
-          { label: 'New Host', icon: 'box', cmd: 'terminal.startHost' },
-          { label: 'Stop Active', icon: 'stop', cmd: 'terminal.stop', danger: true, disabled: (s) => !s.terminal?.pty?.running },
-        ],
-      },
-      {
-        label: 'Platform Bridge',
-        actions: [
-          { label: 'Paste Text', icon: 'copy', cmd: 'terminal.paste' },
-          { label: 'Upload File…', icon: 'download', cmd: 'terminal.upload' },
-          { label: 'Sync Packets', icon: 'refresh', cmd: 'terminal.syncPackets' },
-          { label: 'Refresh', icon: 'activity', cmd: 'terminal.refreshStatus', ghost: true },
-        ],
-      },
-    ];
-  }
-
-  if (activeView === 'analytics') {
-    if (activeView === 'help') {
+  if (ribbonKey === 'analytics') {
     return [
-      {
-        label: 'Topics',
-        actions: [
-          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('help.topic', 'quickstart') },
-          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('help.topic', 'wifi') },
-          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('help.topic', 'bpf') },
-          { label: '.bedins Rules', icon: 'book', onClick: () => state.commands?.run('help.topic', 'bedins') },
-          { label: 'Terminal & SDK', icon: 'terminal', onClick: () => state.commands?.run('help.topic', 'terminal') },
-          { label: 'Shortcuts & Safety', icon: 'info', onClick: () => state.commands?.run('help.topic', 'shortcuts') },
-        ],
-      },
-      {
-        label: 'Jump To',
-        actions: [
-          { label: 'Capture', icon: 'radar', cmd: 'nav.capture' },
-          { label: 'Injector', icon: 'send', cmd: 'nav.inject' },
-          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces' },
-        ],
-      },
-    ];
-  }
-
-  return [
       {
         label: 'Telemetry',
         actions: [
@@ -270,32 +224,8 @@ export function getRibbonGroups(activeView, state) {
     ];
   }
 
-  if (activeView === 'interfaces') {
-    if (activeView === 'help') {
+  if (ribbonKey === 'interfaces') {
     return [
-      {
-        label: 'Topics',
-        actions: [
-          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('help.topic', 'quickstart') },
-          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('help.topic', 'wifi') },
-          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('help.topic', 'bpf') },
-          { label: '.bedins Rules', icon: 'book', onClick: () => state.commands?.run('help.topic', 'bedins') },
-          { label: 'Terminal & SDK', icon: 'terminal', onClick: () => state.commands?.run('help.topic', 'terminal') },
-          { label: 'Shortcuts & Safety', icon: 'info', onClick: () => state.commands?.run('help.topic', 'shortcuts') },
-        ],
-      },
-      {
-        label: 'Jump To',
-        actions: [
-          { label: 'Capture', icon: 'radar', cmd: 'nav.capture' },
-          { label: 'Injector', icon: 'send', cmd: 'nav.inject' },
-          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces' },
-        ],
-      },
-    ];
-  }
-
-  return [
       {
         label: 'Interfaces',
         actions: [
@@ -305,32 +235,8 @@ export function getRibbonGroups(activeView, state) {
     ];
   }
 
-  if (activeView === 'rules') {
-    if (activeView === 'help') {
+  if (ribbonKey === 'rules') {
     return [
-      {
-        label: 'Topics',
-        actions: [
-          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('help.topic', 'quickstart') },
-          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('help.topic', 'wifi') },
-          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('help.topic', 'bpf') },
-          { label: '.bedins Rules', icon: 'book', onClick: () => state.commands?.run('help.topic', 'bedins') },
-          { label: 'Terminal & SDK', icon: 'terminal', onClick: () => state.commands?.run('help.topic', 'terminal') },
-          { label: 'Shortcuts & Safety', icon: 'info', onClick: () => state.commands?.run('help.topic', 'shortcuts') },
-        ],
-      },
-      {
-        label: 'Jump To',
-        actions: [
-          { label: 'Capture', icon: 'radar', cmd: 'nav.capture' },
-          { label: 'Injector', icon: 'send', cmd: 'nav.inject' },
-          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces' },
-        ],
-      },
-    ];
-  }
-
-  return [
       {
         label: 'Bedins Library',
         actions: [
@@ -340,61 +246,13 @@ export function getRibbonGroups(activeView, state) {
     ];
   }
 
-  if (activeView === 'inject') {
-    if (activeView === 'help') {
+  if (ribbonKey === 'inject') {
     return [
-      {
-        label: 'Topics',
-        actions: [
-          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('help.topic', 'quickstart') },
-          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('help.topic', 'wifi') },
-          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('help.topic', 'bpf') },
-          { label: '.bedins Rules', icon: 'book', onClick: () => state.commands?.run('help.topic', 'bedins') },
-          { label: 'Terminal & SDK', icon: 'terminal', onClick: () => state.commands?.run('help.topic', 'terminal') },
-          { label: 'Shortcuts & Safety', icon: 'info', onClick: () => state.commands?.run('help.topic', 'shortcuts') },
-        ],
-      },
-      {
-        label: 'Jump To',
-        actions: [
-          { label: 'Capture', icon: 'radar', cmd: 'nav.capture' },
-          { label: 'Injector', icon: 'send', cmd: 'nav.inject' },
-          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces' },
-        ],
-      },
-    ];
-  }
-
-  return [
       {
         label: 'Packet Synthesis',
         actions: [
           { label: 'Refresh Schemas', icon: 'refresh', cmd: 'app.refreshAll', primary: true },
           { label: 'Open Rules', icon: 'book', cmd: 'nav.rules' },
-        ],
-      },
-    ];
-  }
-
-  if (activeView === 'help') {
-    return [
-      {
-        label: 'Topics',
-        actions: [
-          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('help.topic', 'quickstart') },
-          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('help.topic', 'wifi') },
-          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('help.topic', 'bpf') },
-          { label: '.bedins Rules', icon: 'book', onClick: () => state.commands?.run('help.topic', 'bedins') },
-          { label: 'Terminal & SDK', icon: 'terminal', onClick: () => state.commands?.run('help.topic', 'terminal') },
-          { label: 'Shortcuts & Safety', icon: 'info', onClick: () => state.commands?.run('help.topic', 'shortcuts') },
-        ],
-      },
-      {
-        label: 'Jump To',
-        actions: [
-          { label: 'Capture', icon: 'radar', cmd: 'nav.capture' },
-          { label: 'Injector', icon: 'send', cmd: 'nav.inject' },
-          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces' },
         ],
       },
     ];
