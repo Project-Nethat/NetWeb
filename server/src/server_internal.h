@@ -229,6 +229,11 @@ int viface_mgr_set_channel(viface_mgr_t *vm,
                            char *errbuf,
                            size_t errbuf_size);
 void viface_mgr_serialize_json(viface_mgr_t *vm, strbuf_t *sb);
+void viface_mgr_serialize_rfkill_json(strbuf_t *sb);
+int viface_mgr_set_rfkill(const char *target,
+                          int block,
+                          char *errbuf,
+                          size_t errbuf_size);
 
 /* ---------- Static file server (static_fs.c) ---------- */
 

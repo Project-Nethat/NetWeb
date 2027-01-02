@@ -9,6 +9,8 @@ export function createCaptureDriver(http) {
     setInterfaceState: (name, up) => http.post('/api/interfaces/state', { name, up: up ? 1 : 0 }),
     renameInterface: (name, newName) => http.post('/api/interfaces/rename', { name, new_name: newName }),
     setInterfaceChannel: (name, channel) => http.post('/api/interfaces/channel', { name, channel: Number(channel) }),
+    listRfkill: () => http.get('/api/interfaces/rfkill'),
+    setRfkill: (target, block) => http.post('/api/interfaces/rfkill', { target: String(target), block: block ? 1 : 0 }),
     listPresets: () => http.get('/api/filters/presets'),
     validateFilter: (filter) => http.post('/api/filter/validate', { filter }),
     getStatus: () => http.get('/api/status'),

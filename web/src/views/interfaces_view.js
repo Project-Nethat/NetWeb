@@ -251,6 +251,97 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
     onClick: openCreateDialog,
   });
 
+  const rfkillBody = el('tbody');
+  const rfkillCount = el('span', { class: 'mono muted', text: '0 devices' });
+  let rfkillDevices = [];
+  let rfkillLoading = false;
+
+  async function refreshRfkill() {
+    if (rfkillLoading) return;
+    rfkillLoading = true;
+    try {
+      const data = await drivers.capture.listRfkill();
+      rfkillDevices = Array.isArray(data.devices) ? data.devices : [];
+      renderRfkillTable();
+    } catch {
+      /* ignore transient fetch failures on initial boot */
+    } finally {
+      rfkillLoading = false;
+    }
+  }
+
+  async function runRfkillAction(target, block, okMsg) {
+    try {
+      await drivers.capture.setRfkill(target, block);
+      store.setState({ alert: { kind: 'ok', text: okMsg } });
+      await refreshRfkill();
+      await commands.run('app.refreshAll');
+    } catch (err) {
+      store.setState({ alert: { kind: 'err', text: err.message } });
+    }
+  }
+
+  function renderRfkillTable() {
+    const blockedCount = rfkillDevices.filter((d) => d.soft || d.hard).length;
+    rfkillCount.textContent = `${rfkillDevices.length} device${rfkillDevices.length === 1 ? '' : 's'}`
+      + (blockedCount ? ` (${blockedCount} blocked)` : '');
+    clear(rfkillBody);
+    if (!rfkillDevices.length) {
+      rfkillBody.appendChild(el('tr', {}, [
+        el('td', { colspan: '6', class: 'muted', text: 'No rfkill devices reported by /sys/class/rfkill.' }),
+      ]));
+      return;
+    }
+    for (const dev of rfkillDevices) {
+      const toggleBtn = el('button', {
+        type: 'button',
+        class: `btn ${dev.soft ? 'btn-primary' : ''}`,
+        text: dev.soft ? 'Unblock' : 'Block',
+        onClick: (e) => {
+          e.stopPropagation();
+          runRfkillAction(
+            String(dev.id),
+            !dev.soft,
+            `${dev.soft ? 'Unblocked' : 'Blocked'} rfkill ${dev.id} (${dev.name} / ${dev.type}).`,
+          );
+        },
+      });
+      const tr = el('tr', {}, [
+        el('td', { class: 'mono', text: String(dev.id) }),
+        el('td', { class: 'mono', text: dev.name || '—' }),
+        el('td', { class: 'mono muted', text: dev.type || '—' }),
+        el('td', {}, [el('span', { class: `chip ${dev.soft ? '' : 'ok'}`, text: dev.soft ? 'Blocked' : 'Unblocked' })]),
+        el('td', {}, [el('span', { class: `chip ${dev.hard ? '' : 'ok'}`, text: dev.hard ? 'Hardware Blocked' : 'Unblocked' })]),
+        el('td', {}, [toggleBtn]),
+      ]);
+      if (contextMenu) {
+        contextMenu.bindContextMenu(tr, () => [
+          {
+            label: dev.soft ? `Unblock ${dev.name} (#${dev.id})` : `Block ${dev.name} (#${dev.id})`,
+            icon: dev.soft ? 'play' : 'stop',
+            action: () => runRfkillAction(
+              String(dev.id),
+              !dev.soft,
+              `${dev.soft ? 'Unblocked' : 'Blocked'} rfkill ${dev.id} (${dev.name}).`,
+            ),
+          },
+          { type: 'separator' },
+          {
+            label: 'Unblock All Radios',
+            icon: 'play',
+            action: () => runRfkillAction('all', 0, 'Unblocked all rfkill devices.'),
+          },
+          {
+            label: 'Block All Wi-Fi (wlan)',
+            icon: 'stop',
+            action: () => runRfkillAction('wlan', 1, 'Soft-blocked all Wi-Fi (wlan) devices.'),
+          },
+        ]);
+      }
+      rfkillBody.appendChild(tr);
+    }
+  }
+
   const root = el('div', { class: 'split-v' }, [
     el('div', { class: 'pane-toolbar' }, [
       createBtn,
@@ -258,7 +349,7 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
       el('span', { class: 'muted', style: 'margin-left:auto;font-size:11px;', text: 'Click or right-click any interface to manage it' }),
     ]),
     actionBar,
-    el('div', { class: 'pane', style: 'flex:1 1 auto;' }, [
+    el('div', { class: 'pane', style: 'flex:1 1 58%;min-height:180px;' }, [
       el('div', { class: 'pane-header', text: 'System Network Interfaces' }),
       el('div', { class: 'pane-scroll' }, [
         el('table', { class: 'data-table' }, [
@@ -269,6 +360,45 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
             el('th', { text: 'Description' }),
           ])]),
           body,
+        ]),
+      ]),
+    ]),
+    el('div', { class: 'pane', style: 'flex:1 1 42%;min-height:150px;border-top:1px solid var(--border);' }, [
+      el('div', { class: 'pane-header', style: 'display:flex;align-items:center;gap:8px;' }, [
+        el('span', { text: 'RFKill Radio Kill-Switch Manager' }),
+        rfkillCount,
+        el('div', { style: 'margin-left:auto;display:flex;gap:6px;' }, [
+          el('button', {
+            type: 'button',
+            class: 'btn',
+            text: 'Refresh',
+            onClick: () => refreshRfkill(),
+          }),
+          el('button', {
+            type: 'button',
+            class: 'btn btn-primary',
+            text: 'Unblock All',
+            onClick: () => runRfkillAction('all', 0, 'Unblocked all rfkill devices.'),
+          }),
+          el('button', {
+            type: 'button',
+            class: 'btn',
+            text: 'Block Wi-Fi',
+            onClick: () => runRfkillAction('wlan', 1, 'Soft-blocked all Wi-Fi (wlan) devices.'),
+          }),
+        ]),
+      ]),
+      el('div', { class: 'pane-scroll' }, [
+        el('table', { class: 'data-table' }, [
+          el('thead', {}, [el('tr', {}, [
+            el('th', { text: 'ID' }),
+            el('th', { text: 'Device' }),
+            el('th', { text: 'Type' }),
+            el('th', { text: 'Soft Kill' }),
+            el('th', { text: 'Hard Kill' }),
+            el('th', { text: 'Action' }),
+          ])]),
+          rfkillBody,
         ]),
       ]),
     ]),
@@ -308,7 +438,11 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
     const list = s.interfaces || [];
     renderTable(list);
     renderActionBar(list);
+    if (s.activeTab === 'interfaces') {
+      refreshRfkill();
+    }
   });
+  refreshRfkill();
 
   return { el: root };
 }

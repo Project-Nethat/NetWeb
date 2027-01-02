@@ -1136,6 +1136,31 @@ static void *conn_thread_main(void *arg) {
             send_json(fd, 200, "OK", &sb);
             sb_free(&sb);
         }
+    } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/interfaces/rfkill") == 0) {
+        strbuf_t sb;
+        sb_init(&sb);
+        viface_mgr_serialize_rfkill_json(&sb);
+        send_json(fd, 200, "OK", &sb);
+        sb_free(&sb);
+    } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/interfaces/rfkill") == 0) {
+        char rtarget[32] = "";
+        int block = 0;
+        if (json_get_string(body, "target", rtarget, sizeof(rtarget)) != 0 || !rtarget[0]) {
+            int id_num = -1;
+            if (json_get_int(body, "id", &id_num) == 0 && id_num >= 0) {
+                snprintf(rtarget, sizeof(rtarget), "%d", id_num);
+            }
+        }
+        json_get_int(body, "block", &block);
+        char err[256] = "";
+        if (viface_mgr_set_rfkill(rtarget, block, err, sizeof(err)) != 0) {
+            send_json_error(fd, 400, "Bad Request", err);
+        } else {
+            strbuf_t sb; sb_init(&sb);
+            sb_append_str(&sb, "{\"ok\":true}");
+            send_json(fd, 200, "OK", &sb);
+            sb_free(&sb);
+        }
     } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/filters/presets") == 0) {
         handle_get_presets(fd);
     } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/filter/validate") == 0) {
