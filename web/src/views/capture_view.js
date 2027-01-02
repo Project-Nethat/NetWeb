@@ -436,6 +436,11 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
       }
       if (prev) ifaceSel.value = prev;
     }
+    if (s.selectedIface && modeSel.value === 'live' && ifaceSel.value !== s.selectedIface) {
+      if ([...ifaceSel.options].some((o) => o.value === s.selectedIface)) {
+        ifaceSel.value = s.selectedIface;
+      }
+    }
     const selId = s.selectedPacket?.id || 0;
     const pktKey = `${s.packets.length}:${s.packets[s.packets.length - 1]?.id || 0}:${s.capture?.total_packets || 0}`;
     if (pktKey !== lastPktKey || selId !== lastSelId) {

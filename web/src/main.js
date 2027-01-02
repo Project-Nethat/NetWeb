@@ -243,9 +243,11 @@ commands.register({
   id: 'capture.start',
   shortcut: 'Ctrl+Shift+S',
   isEnabled: () => !store.getState().capture?.running,
-  run: async () => {
+  run: async (override) => {
     try {
-      const payload = captureView.getStartPayload();
+      const payload = (override && override.source)
+        ? { mode: 'live', filter: '', ...override }
+        : captureView.getStartPayload();
       if (!payload.source) throw new Error('Select a network interface or .pcap file first.');
       const res = await drivers.capture.start(payload);
       store.setState({ capture: res.status || { running: true, source: payload.source }, alert: null });

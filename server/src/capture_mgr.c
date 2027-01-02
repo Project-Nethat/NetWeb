@@ -1,12 +1,14 @@
-#define _DEFAULT_SOURCE
+#define _GNU_SOURCE
 
 #include "server_internal.h"
 
+#include <errno.h>
 #include <pcap/pcap.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 static uint64_t now_us(void) {
@@ -308,7 +310,24 @@ void capture_mgr_stop(capture_mgr_t *mgr) {
     pthread_mutex_unlock(&mgr->lock);
 
     if (had_thread) {
+#ifdef __linux__
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_nsec += 800000000L;
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_sec += 1;
+            ts.tv_nsec -= 1000000000L;
+        }
+        int jrc = pthread_timedjoin_np(th, NULL, &ts);
+        if (jrc == ETIMEDOUT) {
+            /* Some libpcap backends (bluetooth0, dbus) block in recvmsg/poll
+               and ignore pcap_breakloop(); cancel the blocked thread cleanly. */
+            pthread_cancel(th);
+            pthread_join(th, NULL);
+        }
+#else
         pthread_join(th, NULL);
+#endif
     }
 
     pthread_mutex_lock(&mgr->lock);
