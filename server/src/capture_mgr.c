@@ -513,23 +513,24 @@ int capture_mgr_apply_filter(capture_mgr_t *mgr,
                              char *errbuf,
                              size_t errbuf_size) {
     const char *expr = (filter != NULL) ? filter : "";
-    if (expr[0] != '\0') {
-        if (bedrock_validate_filter(expr, errbuf, errbuf_size) != BEDROCK_OK) {
-            return -1;
-        }
-    }
 
     pthread_mutex_lock(&mgr->lock);
-    /* If a live capture is active, update the kernel/libpcap filter in place (no buffer wipe). */
+    /* If a live capture is active, compile/apply directly against the session's real DLT
+       (so 802.11/Radiotap `wlan ...` filters work on monitor interfaces instead of DLT_EN10MB). */
     if (mgr->running && !mgr->is_offline && mgr->session != NULL) {
         bedrock_status_t st = bedrock_set_filter(mgr->session, expr, errbuf, errbuf_size);
         if (st != BEDROCK_OK) {
             pthread_mutex_unlock(&mgr->lock);
             return -1;
         }
+    } else if (expr[0] != '\0' && mgr->datalink[0] == '\0') {
+        if (bedrock_validate_filter(expr, errbuf, errbuf_size) != BEDROCK_OK) {
+            pthread_mutex_unlock(&mgr->lock);
+            return -1;
+        }
     }
 
-    /* Immediately filter already-captured packets in the ring buffer too. */
+    /* Immediately filter already-captured packets in the ring buffer using the session's DLT. */
     if (filter_existing_ring_locked(mgr, expr, errbuf, errbuf_size) != 0) {
         pthread_mutex_unlock(&mgr->lock);
         return -1;
