@@ -254,6 +254,8 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
   const rfkillBody = el('tbody');
   const rfkillCount = el('span', { class: 'mono muted', text: '0 devices' });
   let rfkillDevices = [];
+  let rfkillSupported = true;
+  let rfkillError = '';
   let rfkillLoading = false;
 
   async function refreshRfkill() {
@@ -261,6 +263,8 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
     rfkillLoading = true;
     try {
       const data = await drivers.capture.listRfkill();
+      rfkillSupported = data.supported !== false;
+      rfkillError = data.error || '';
       rfkillDevices = Array.isArray(data.devices) ? data.devices : [];
       renderRfkillTable();
     } catch {
@@ -286,9 +290,15 @@ export function createInterfacesView({ store, drivers, commands, contextMenu }) 
     rfkillCount.textContent = `${rfkillDevices.length} device${rfkillDevices.length === 1 ? '' : 's'}`
       + (blockedCount ? ` (${blockedCount} blocked)` : '');
     clear(rfkillBody);
+    if (!rfkillSupported) {
+      rfkillBody.appendChild(el('tr', {}, [
+        el('td', { colspan: '6', class: 'muted', text: rfkillError || 'Radio kill-switch control is not supported on this OS.' }),
+      ]));
+      return;
+    }
     if (!rfkillDevices.length) {
       rfkillBody.appendChild(el('tr', {}, [
-        el('td', { colspan: '6', class: 'muted', text: 'No rfkill devices reported by /sys/class/rfkill.' }),
+        el('td', { colspan: '6', class: 'muted', text: rfkillError || 'No radio kill-switch devices detected.' }),
       ]));
       return;
     }

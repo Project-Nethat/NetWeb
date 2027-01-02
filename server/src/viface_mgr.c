@@ -3,7 +3,6 @@
 #include "server_internal.h"
 
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -560,145 +559,52 @@ void viface_mgr_serialize_json(viface_mgr_t *vm, strbuf_t *sb) {
     sb_append_str(sb, "]}");
 }
 
-/* ---------- RFKill manager (Linux /sys/class/rfkill + rfkill CLI) ---------- */
-
-typedef struct rfkill_entry {
-    int id;
-    char name[64];
-    char type[32];
-    int soft;
-    int hard;
-} rfkill_entry_t;
-
-static int read_sysfs_line(const char *path, char *out, size_t out_sz) {
-    FILE *fp = fopen(path, "r");
-    if (!fp) return -1;
-    if (!fgets(out, (int)out_sz, fp)) {
-        fclose(fp);
-        return -1;
-    }
-    fclose(fp);
-    trim_trailing_ws(out);
-    return 0;
-}
-
-static int cmp_rfkill_entry(const void *a, const void *b) {
-    const rfkill_entry_t *ra = (const rfkill_entry_t *)a;
-    const rfkill_entry_t *rb = (const rfkill_entry_t *)b;
-    return (ra->id > rb->id) - (ra->id < rb->id);
-}
-
-static int is_valid_rfkill_target(const char *t) {
-    if (!t || !t[0] || strlen(t) > 24) return 0;
-    int all_digits = 1;
-    for (size_t i = 0; t[i]; i++) {
-        if (!isdigit((unsigned char)t[i])) {
-            all_digits = 0;
-            break;
-        }
-    }
-    if (all_digits) return 1;
-    static const char *const allowed[] = {
-        "all", "wifi", "wlan", "bluetooth", "uwb", "ultrawideband",
-        "wimax", "wwan", "gps", "fm", "nfc", NULL
-    };
-    for (size_t i = 0; allowed[i] != NULL; i++) {
-        if (strcmp(t, allowed[i]) == 0) return 1;
-    }
-    return 0;
-}
+/* ---------- RFKill manager (delegated to Bedrock) ---------- */
 
 void viface_mgr_serialize_rfkill_json(strbuf_t *sb) {
-    rfkill_entry_t entries[64];
-    size_t count = 0;
+    bedrock_rfkill_list_t list;
+    char err[BEDROCK_ERRBUF_SIZE] = "";
+    bedrock_status_t st = bedrock_list_rfkill(&list, err, sizeof(err));
 
-    DIR *dir = opendir("/sys/class/rfkill");
-    if (dir) {
-        struct dirent *ent;
-        while ((ent = readdir(dir)) != NULL && count < 64) {
-            if (strncmp(ent->d_name, "rfkill", 6) != 0) continue;
-            const char *num = ent->d_name + 6;
-            if (!isdigit((unsigned char)num[0])) continue;
-
-            rfkill_entry_t item;
-            memset(&item, 0, sizeof(item));
-            item.id = atoi(num);
-
-            char path[320];
-            char val[64];
-            snprintf(path, sizeof(path), "/sys/class/rfkill/%s/name", ent->d_name);
-            if (read_sysfs_line(path, item.name, sizeof(item.name)) != 0) {
-                snprintf(item.name, sizeof(item.name), "%s", ent->d_name);
-            }
-            snprintf(path, sizeof(path), "/sys/class/rfkill/%s/type", ent->d_name);
-            if (read_sysfs_line(path, item.type, sizeof(item.type)) != 0) {
-                snprintf(item.type, sizeof(item.type), "unknown");
-            }
-            snprintf(path, sizeof(path), "/sys/class/rfkill/%s/soft", ent->d_name);
-            if (read_sysfs_line(path, val, sizeof(val)) == 0) {
-                item.soft = (atoi(val) != 0) ? 1 : 0;
-            }
-            snprintf(path, sizeof(path), "/sys/class/rfkill/%s/hard", ent->d_name);
-            if (read_sysfs_line(path, val, sizeof(val)) == 0) {
-                item.hard = (atoi(val) != 0) ? 1 : 0;
-            }
-            entries[count++] = item;
-        }
-        closedir(dir);
+    if (st == BEDROCK_ERR_UNSUPPORTED) {
+        sb_append_str(sb, "{\"ok\":true,\"supported\":false,\"error\":");
+        sb_append_json_str(sb, err[0] ? err : bedrock_strerror(st));
+        sb_append_str(sb, ",\"devices\":[]}");
+        return;
+    }
+    if (st != BEDROCK_OK) {
+        sb_append_str(sb, "{\"ok\":true,\"supported\":true,\"error\":");
+        sb_append_json_str(sb, err[0] ? err : bedrock_strerror(st));
+        sb_append_str(sb, ",\"devices\":[]}");
+        return;
     }
 
-    if (count > 1) {
-        qsort(entries, count, sizeof(entries[0]), cmp_rfkill_entry);
-    }
-
-    int has_rfkill = tool_available("rfkill");
-    sb_append_fmt(sb, "{\"ok\":true,\"has_rfkill\":%s,\"devices\":[",
-                  has_rfkill ? "true" : "false");
-    for (size_t i = 0; i < count; i++) {
+    sb_append_str(sb, "{\"ok\":true,\"supported\":true,\"devices\":[");
+    for (size_t i = 0; i < list.count; i++) {
+        const bedrock_rfkill_device_t *d = &list.items[i];
         if (i > 0) sb_append_char(sb, ',');
-        sb_append_fmt(sb, "{\"id\":%d,\"name\":", entries[i].id);
-        sb_append_json_str(sb, entries[i].name);
+        sb_append_fmt(sb, "{\"id\":%d,\"name\":", d->id);
+        sb_append_json_str(sb, d->name ? d->name : "");
         sb_append_str(sb, ",\"type\":");
-        sb_append_json_str(sb, entries[i].type);
+        sb_append_json_str(sb, d->type ? d->type : "unknown");
         sb_append_fmt(sb, ",\"soft\":%s,\"hard\":%s}",
-                      entries[i].soft ? "true" : "false",
-                      entries[i].hard ? "true" : "false");
+                      d->soft_blocked ? "true" : "false",
+                      d->hard_blocked ? "true" : "false");
     }
     sb_append_str(sb, "]}");
+    bedrock_free_rfkill(&list);
 }
 
 int viface_mgr_set_rfkill(const char *target,
                           int block,
                           char *errbuf,
                           size_t errbuf_size) {
-    if (!is_valid_rfkill_target(target)) {
-        snprintf(errbuf, errbuf_size,
-                 "invalid rfkill target (use numeric id, 'all', 'wlan', or 'bluetooth')");
+    bedrock_status_t st = bedrock_set_rfkill(target, block, errbuf, errbuf_size);
+    if (st != BEDROCK_OK) {
+        if (errbuf && errbuf_size > 0 && errbuf[0] == '\0') {
+            snprintf(errbuf, errbuf_size, "%s", bedrock_strerror(st));
+        }
         return -1;
     }
-
-    if (tool_available("rfkill")) {
-        char *cmd[] = {"rfkill", block ? "block" : "unblock", (char *)target, NULL};
-        if (run_cmd(cmd, errbuf, errbuf_size) != 0) {
-            return -1;
-        }
-        return 0;
-    }
-
-    /* Fallback: direct sysfs write for numeric rfkill IDs if rfkill CLI is absent. */
-    if (isdigit((unsigned char)target[0])) {
-        char path[128];
-        snprintf(path, sizeof(path), "/sys/class/rfkill/rfkill%s/soft", target);
-        FILE *fp = fopen(path, "w");
-        if (!fp) {
-            snprintf(errbuf, errbuf_size, "failed to open %s: %s", path, strerror(errno));
-            return -1;
-        }
-        fputs(block ? "1\n" : "0\n", fp);
-        fclose(fp);
-        return 0;
-    }
-
-    snprintf(errbuf, errbuf_size, "'rfkill' command not found on this system");
-    return -1;
+    return 0;
 }
