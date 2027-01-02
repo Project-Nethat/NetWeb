@@ -290,10 +290,10 @@ commands.register({
   },
   run: (explicitPkt) => {
     const pkt = explicitPkt || store.getState().selectedPacket;
-    if (!pkt?.src || !pkt?.dst) return;
+    if (!pkt?.src) return;
     openConversationModal({
       addrA: pkt.src,
-      addrB: pkt.dst,
+      addrB: pkt.dst || '',
       drivers,
       store,
       contextMenu,

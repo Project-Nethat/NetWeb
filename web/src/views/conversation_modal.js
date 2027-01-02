@@ -94,7 +94,7 @@ export function openConversationModal({ addrA, addrB, drivers, store, contextMen
     onClick: (e) => e.stopPropagation(),
   }, [
     el('div', { class: 'modal-header' }, [
-      el('span', { class: 'mono', text: `Conversation: ${addrA}  ↔  ${addrB}` }),
+      el('span', { class: 'mono', text: addrB ? `Conversation: ${addrA}  ↔  ${addrB}` : `Traffic for Endpoint: ${addrA}` }),
       el('div', { style: 'display:flex;align-items:center;gap:10px;' }, [
         countChip,
         el('label', { class: 'checkbox-row', style: 'margin:0;font-size:11px;' }, [liveChk, el('span', { text: 'Live Follow' })]),

@@ -962,7 +962,10 @@ typedef struct conv_ctx {
 } conv_ctx_t;
 
 static int conv_matches(const bedcode_packet_t *d, const char *a, const char *b) {
-    if (!a || !a[0] || !b || !b[0]) return 0;
+    if (!a || !a[0]) return 0;
+    if (!b || !b[0]) {
+        return (strcasecmp(d->src_addr, a) == 0 || strcasecmp(d->dst_addr, a) == 0) ? 1 : 0;
+    }
     if ((strcasecmp(d->src_addr, a) == 0 && strcasecmp(d->dst_addr, b) == 0) ||
         (strcasecmp(d->src_addr, b) == 0 && strcasecmp(d->dst_addr, a) == 0)) {
         return 1;

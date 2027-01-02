@@ -20,6 +20,9 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
     html: `${icon('filter')}<span>Filter Presets…</span>${icon('chevD')}`,
     onClick: () => openFilterPresetPicker({
       currentFilter: filterInp.value.trim(),
+      store,
+      contextMenu,
+      commands,
       onApply: (expr) => {
         filterInp.value = expr;
         applyCurrentFilter();

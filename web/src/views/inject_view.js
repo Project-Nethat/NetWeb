@@ -17,6 +17,7 @@ import { extractActionBuilderFromPacket, extractBuilderFromPacket, identifyBedco
 import { validateInjectionConfig } from '../core/packet_validator.js';
 import { getExpectedReplyInfo } from '../core/inject_replies.js';
 import { collectTranslatablePacketItems } from '../core/translate_data.js';
+import { createMacInput } from '../core/mac_picker.js';
 import { openTranslateModal } from './translate_modal.js';
 
 export function createInjectView({ store, drivers, contextMenu, commands = null }) {
@@ -345,14 +346,23 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
           control = renderFlagsWidget(job, f);
         } else if (f.enums?.length) {
           control = renderEnumWidget(job, f);
+        } else if (f.type === 'mac') {
+          const macCtrl = createMacInput({
+            value: getFieldValue(job, f.name, f.default || ''),
+            placeholder: 'ff:ff:ff:ff:ff:ff or {var}',
+            store,
+            contextMenu,
+            commands,
+            onChange: (v) => setFieldValue(job, f.name, v),
+          });
+          control = macCtrl.el;
         } else {
           const inp = el('input', {
             class: 'input mono',
             value: getFieldValue(job, f.name, f.default || ''),
-            placeholder: f.type === 'mac' ? 'ff:ff:ff:ff:ff:ff or {var}'
-              : f.type === 'ipv4' ? '10.0.0.1 or {var}'
-                : f.is_tlv ? 'Leave blank to omit TLV, or enter value / {var}'
-                  : 'value or {var}',
+            placeholder: f.type === 'ipv4' ? '10.0.0.1 or {var}'
+              : f.is_tlv ? 'Leave blank to omit TLV, or enter value / {var}'
+                : 'value or {var}',
             style: 'width:100%;',
           });
           inp.addEventListener('input', () => setFieldValue(job, f.name, inp.value));

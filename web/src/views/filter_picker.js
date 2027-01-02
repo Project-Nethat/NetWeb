@@ -4,9 +4,10 @@
  */
 import { clear, el } from '../core/dom.js';
 import { icon } from '../core/icons.js';
+import { createMacInput } from '../core/mac_picker.js';
 import { FILTER_PRESET_TREE } from '../config/filter_presets.js';
 
-export function openFilterPresetPicker({ currentFilter = '', onApply }) {
+export function openFilterPresetPicker({ currentFilter = '', store = null, contextMenu = null, commands = null, onApply }) {
   const searchInp = el('input', {
     class: 'input',
     placeholder: 'Search presets (e.g. beacon, syn, dns, bssid, cidr)…',
@@ -52,18 +53,39 @@ export function openFilterPresetPicker({ currentFilter = '', onApply }) {
     if (selectedPreset.params?.length) {
       for (const p of selectedPreset.params) {
         if (paramValues[p.key] === undefined) paramValues[p.key] = p.default || '';
-        const inp = el('input', {
-          class: 'input mono',
-          value: paramValues[p.key],
-          placeholder: p.placeholder || '',
-          style: 'width:100%;',
-        });
-        inp.addEventListener('input', () => {
-          paramValues[p.key] = inp.value;
-          previewPre.textContent = buildExpr(selectedPreset);
-          errEl.classList.add('hidden');
-        });
-        inp.addEventListener('keydown', (e) => {
+        const isMacParam = (p.key === 'mac' || p.key === 'bssid');
+        let ctrlEl;
+        let inputEl;
+        if (isMacParam && store) {
+          const mc = createMacInput({
+            value: paramValues[p.key],
+            placeholder: p.placeholder || 'aa:bb:cc:dd:ee:ff',
+            store,
+            contextMenu,
+            commands,
+            onChange: (v) => {
+              paramValues[p.key] = v;
+              previewPre.textContent = buildExpr(selectedPreset);
+              errEl.classList.add('hidden');
+            },
+          });
+          ctrlEl = mc.el;
+          inputEl = mc.input;
+        } else {
+          inputEl = el('input', {
+            class: 'input mono',
+            value: paramValues[p.key],
+            placeholder: p.placeholder || '',
+            style: 'width:100%;',
+          });
+          inputEl.addEventListener('input', () => {
+            paramValues[p.key] = inputEl.value;
+            previewPre.textContent = buildExpr(selectedPreset);
+            errEl.classList.add('hidden');
+          });
+          ctrlEl = inputEl;
+        }
+        inputEl.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             applyBtn.click();
@@ -71,7 +93,7 @@ export function openFilterPresetPicker({ currentFilter = '', onApply }) {
         });
         detailPane.appendChild(el('div', { class: 'field', style: 'margin-bottom:8px;' }, [
           el('label', { text: p.label }),
-          inp,
+          ctrlEl,
         ]));
       }
     }
