@@ -1118,12 +1118,41 @@ static void *conn_thread_main(void *arg) {
         sb_free(&sb);
     } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/packets/page") == 0) {
         uint64_t offset = parse_query_u64(query, "offset", 0);
-        uint64_t limit = parse_query_u64(query, "limit", 100);
+        uint64_t limit = parse_query_u64(query, "limit", 50);
         strbuf_t sb;
         sb_init(&sb);
         sb_append_str(&sb, "{\"packets\":");
         char err[256] = "";
         if (capture_mgr_serialize_page_json(&server->mgr, offset, (size_t)limit, &sb, err, sizeof(err)) != 0) {
+            sb_free(&sb);
+            send_json_error(fd, 500, "Internal Server Error", err);
+        } else {
+            sb_append_char(&sb, '}');
+            send_json(fd, 200, "OK", &sb);
+            sb_free(&sb);
+        }
+    } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/capture/conversation") == 0) {
+        char a[64] = "", b[64] = "";
+        const char *qa = query ? strstr(query, "a=") : NULL;
+        const char *qb = query ? strstr(query, "b=") : NULL;
+        if (qa) {
+            qa += 2;
+            size_t i = 0;
+            while (qa[i] && qa[i] != '&' && i + 1 < sizeof(a)) { a[i] = qa[i]; i++; }
+            a[i] = '\0';
+        }
+        if (qb) {
+            qb += 2;
+            size_t i = 0;
+            while (qb[i] && qb[i] != '&' && i + 1 < sizeof(b)) { b[i] = qb[i]; i++; }
+            b[i] = '\0';
+        }
+        uint64_t limit = parse_query_u64(query, "limit", 300);
+        strbuf_t sb;
+        sb_init(&sb);
+        sb_append_str(&sb, "{\"packets\":");
+        char err[256] = "";
+        if (capture_mgr_serialize_conversation_json(&server->mgr, a, b, (size_t)limit, &sb, err, sizeof(err)) != 0) {
             sb_free(&sb);
             send_json_error(fd, 500, "Internal Server Error", err);
         } else {

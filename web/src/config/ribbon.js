@@ -2,16 +2,109 @@
 
 export const RIBBON_TABS = [
   { id: 'capture',    label: 'Capture',    icon: 'radar',    shortcut: 'Alt+1' },
-  { id: 'analytics',  label: 'Analytics',  icon: 'activity', shortcut: 'Alt+2' },
-  { id: 'terminal',   label: 'Terminal',   icon: 'terminal', shortcut: 'Alt+3' },
-  { id: 'interfaces', label: 'Interfaces', icon: 'network',  shortcut: 'Alt+4' },
-  { id: 'rules',      label: 'Rules',      icon: 'book',     shortcut: 'Alt+5' },
-  { id: 'python',     label: 'Bedpy',      icon: 'code',     shortcut: 'Alt+6' },
-  { id: 'inject',     label: 'Inject',     icon: 'send',     shortcut: 'Alt+7' },
-  { id: 'help',       label: 'Help',       icon: 'info',     shortcut: 'Alt+8' },
+  { id: 'activities', label: 'Activities', icon: 'activity', shortcut: 'Alt+2' },
+  { id: 'analytics',  label: 'Analytics',  icon: 'activity', shortcut: 'Alt+3' },
+  { id: 'terminal',   label: 'Terminal',   icon: 'terminal', shortcut: 'Alt+4' },
+  { id: 'interfaces', label: 'Interfaces', icon: 'network',  shortcut: 'Alt+5' },
+  { id: 'rules',      label: 'Rules',      icon: 'book',     shortcut: 'Alt+6' },
+  { id: 'python',     label: 'Bedpy',      icon: 'code',     shortcut: 'Alt+7' },
+  { id: 'inject',     label: 'Inject',     icon: 'send',     shortcut: 'Alt+8' },
+  { id: 'help',       label: 'Help',       icon: 'info',     shortcut: 'Alt+9' },
 ];
 
 export function getRibbonGroups(activeView, state) {
+  const ribbonKey = state.ribbonGroup || activeView;
+
+  if (ribbonKey === 'file') {
+    return [
+      {
+        label: 'PCAP Files',
+        actions: [
+          { label: 'Open (Host)…', icon: 'book', cmd: 'capture.openFile' },
+          { label: 'Upload (Device)…', icon: 'download', cmd: 'capture.upload', primary: true },
+          { label: 'Save (Host)', icon: 'download', cmd: 'capture.save' },
+          { label: 'Save As…', icon: 'download', cmd: 'capture.saveAs' },
+          { label: 'Download .pcap', icon: 'download', cmd: 'capture.download' },
+        ],
+      },
+      {
+        label: 'Session',
+        actions: [
+          { label: 'Start Capture', icon: 'play', cmd: 'capture.start', disabled: (s) => !!s.capture?.running },
+          { label: 'Stop Capture', icon: 'stop', cmd: 'capture.stop', danger: true, disabled: (s) => !s.capture?.running },
+          { label: 'Clear Buffer', icon: 'trash', cmd: 'capture.clear', ghost: true },
+        ],
+      },
+    ];
+  }
+
+  if (ribbonKey === 'edit') {
+    return [
+      {
+        label: 'Packet Actions',
+        actions: [
+          { label: 'Follow Conversation', icon: 'activity', cmd: 'packet.followConversation', primary: true, disabled: (s) => !s.selectedPacket },
+          { label: 'Edit & Send', icon: 'send', cmd: 'packet.editAndSend', disabled: (s) => !s.selectedPacket },
+          { label: 'Copy Summary', icon: 'copy', cmd: 'packet.copySummary', disabled: (s) => !s.selectedPacket },
+          { label: 'Copy JSON', icon: 'code', cmd: 'packet.copyJson', disabled: (s) => !s.selectedPacket },
+        ],
+      },
+      {
+        label: 'Byte Format',
+        actions: [
+          { label: 'Hex', cmd: 'dump.hex', toggled: (s) => s.dumpFormat === 'hex' },
+          { label: 'Bin', cmd: 'dump.bin', toggled: (s) => s.dumpFormat === 'bin' },
+          { label: 'ASCII', cmd: 'dump.ascii', toggled: (s) => s.dumpFormat === 'ascii' },
+        ],
+      },
+    ];
+  }
+
+  if (ribbonKey === 'view') {
+    return [
+      {
+        label: 'Workbenches',
+        actions: [
+          { label: 'Capture', icon: 'radar', cmd: 'nav.capture' },
+          { label: 'Activities', icon: 'activity', cmd: 'nav.activities' },
+          { label: 'Analytics', icon: 'activity', cmd: 'nav.analytics' },
+          { label: 'Terminal', icon: 'terminal', cmd: 'nav.terminal' },
+          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces' },
+          { label: 'Rules', icon: 'book', cmd: 'nav.rules' },
+          { label: 'Bedpy', icon: 'code', cmd: 'nav.python' },
+          { label: 'Inject', icon: 'send', cmd: 'nav.inject' },
+          { label: 'Help', icon: 'info', cmd: 'nav.help' },
+        ],
+      },
+    ];
+  }
+
+  if (ribbonKey === 'tools') {
+    return [
+      {
+        label: 'System & Library',
+        actions: [
+          { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces', primary: true },
+          { label: 'Rules Tree', icon: 'book', cmd: 'nav.rules' },
+          { label: 'Reload .bedins', icon: 'refresh', cmd: 'rules.reload' },
+          { label: 'Refresh All', icon: 'refresh', cmd: 'app.refreshAll' },
+        ],
+      },
+    ];
+  }
+
+  if (activeView === 'activities') {
+    return [
+      {
+        label: 'Network Activities',
+        actions: [
+          { label: 'Capture View', icon: 'radar', cmd: 'nav.capture', primary: true },
+          { label: 'Clear Log', icon: 'trash', cmd: 'activities.clear', danger: true },
+        ],
+      },
+    ];
+  }
+
   if (activeView === 'capture') {
     if (activeView === 'help') {
     return [
@@ -65,6 +158,7 @@ export function getRibbonGroups(activeView, state) {
       {
         label: 'Packet',
         actions: [
+          { label: 'Follow Conv', icon: 'activity', cmd: 'packet.followConversation', disabled: (s) => !s.selectedPacket },
           { label: 'Edit & Send', icon: 'send', cmd: 'packet.editAndSend', disabled: (s) => !s.selectedPacket },
           {
             type: 'split',

@@ -900,7 +900,7 @@ int capture_mgr_serialize_page_json(capture_mgr_t *mgr,
     page_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.offset = offset;
-    ctx.limit = (limit == 0 || limit > 250) ? 100 : limit;
+    ctx.limit = (limit == 0 || limit > 250) ? 50 : limit;
     ctx.link_type = bedcode_link_from_name(dl);
     ctx.datalink = dl ? dl : "EN10MB";
     ctx.bedins_lock = mgr->bedins_lock;
@@ -909,6 +909,127 @@ int capture_mgr_serialize_page_json(capture_mgr_t *mgr,
 
     sb_append_char(sb, '[');
     bedrock_capture(sess, (int)(offset + ctx.limit), on_page_packet, &ctx, errbuf, errbuf_size);
+    sb_append_char(sb, ']');
+    bedrock_close(sess);
+    return 0;
+}
+
+typedef struct conv_ctx {
+    char addr_a[64];
+    char addr_b[64];
+    size_t max_count;
+    uint64_t seen;
+    size_t emitted;
+    bedcode_link_t link_type;
+    const char *datalink;
+    pthread_mutex_t *bedins_lock;
+    bedins_engine_t **bedins_ref;
+    strbuf_t *sb;
+} conv_ctx_t;
+
+static int conv_matches(const bedcode_packet_t *d, const char *a, const char *b) {
+    if (!a || !a[0] || !b || !b[0]) return 0;
+    if ((strcasecmp(d->src_addr, a) == 0 && strcasecmp(d->dst_addr, b) == 0) ||
+        (strcasecmp(d->src_addr, b) == 0 && strcasecmp(d->dst_addr, a) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+static void on_conv_packet(const bedrock_packet_t *raw, void *ud) {
+    conv_ctx_t *ctx = (conv_ctx_t *)ud;
+    uint64_t idx = ++ctx->seen;
+    if (ctx->emitted >= ctx->max_count) return;
+
+    stored_packet_t sp;
+    memset(&sp, 0, sizeof(sp));
+    sp.id = idx;
+    sp.timestamp_us = raw->timestamp_us;
+    sp.captured_len = raw->captured_len;
+    sp.wire_len = raw->wire_len;
+    bedcode_decode(raw->data, raw->captured_len, ctx->link_type, &sp.decoded);
+
+    if (!conv_matches(&sp.decoded, ctx->addr_a, ctx->addr_b)) {
+        return;
+    }
+
+    uint32_t preview = (raw->captured_len < NH_RAW_PREVIEW_MAX) ? raw->captured_len : NH_RAW_PREVIEW_MAX;
+    if (preview > 0 && raw->data) memcpy(sp.raw_preview, raw->data, preview);
+    sp.raw_preview_len = (uint16_t)preview;
+
+    if (ctx->bedins_lock && ctx->bedins_ref) {
+        pthread_mutex_lock(ctx->bedins_lock);
+        if (*ctx->bedins_ref) {
+            bedins_parsed_t bp;
+            memset(&bp, 0, sizeof(bp));
+            if (bedins_parse_packet(*ctx->bedins_ref, raw->data, raw->captured_len, ctx->datalink, &bp) == 0) {
+                sp.bedcode_id = bp.bedcode_id;
+                sp.bedcode_id_count = bp.bedcode_id_count;
+                if (sp.bedcode_id_count > 0) memcpy(sp.bedcode_ids, bp.bedcode_ids, sp.bedcode_id_count * sizeof(uint32_t));
+            }
+            char berr[128];
+            bedins_parse_to_json(*ctx->bedins_ref, raw->data, raw->captured_len, ctx->datalink, &sp.bedins_json, berr, sizeof(berr));
+        }
+        pthread_mutex_unlock(ctx->bedins_lock);
+    }
+
+    if (ctx->emitted > 0) sb_append_char(ctx->sb, ',');
+    serialize_stored_packet_json(&sp, ctx->sb);
+    free(sp.bedins_json);
+    ctx->emitted++;
+}
+
+int capture_mgr_serialize_conversation_json(capture_mgr_t *mgr,
+                                            const char *addr_a,
+                                            const char *addr_b,
+                                            size_t max_count,
+                                            strbuf_t *sb,
+                                            char *errbuf,
+                                            size_t errbuf_size) {
+    char src_path[256];
+    size_t cap = (max_count == 0 || max_count > 500) ? 300 : max_count;
+    if (capture_mgr_get_pcap_path(mgr, src_path, sizeof(src_path)) != 0) {
+        /* Fallback to in-memory ring if no session PCAP exists yet. */
+        sb_append_char(sb, '[');
+        pthread_mutex_lock(&mgr->lock);
+        if (mgr->ring_count > 0) {
+            uint64_t newest = mgr->next_id - 1;
+            uint64_t oldest = (newest >= mgr->ring_count) ? (newest - mgr->ring_count + 1) : 1;
+            int first = 1;
+            size_t emitted = 0;
+            for (uint64_t id = oldest; id <= newest && emitted < cap; id++) {
+                size_t idx = (size_t)((id - 1) % NH_RING_SIZE);
+                if (conv_matches(&mgr->ring[idx].decoded, addr_a, addr_b)) {
+                    if (!first) sb_append_char(sb, ',');
+                    serialize_stored_packet_json(&mgr->ring[idx], sb);
+                    first = 0;
+                    emitted++;
+                }
+            }
+        }
+        pthread_mutex_unlock(&mgr->lock);
+        sb_append_char(sb, ']');
+        return 0;
+    }
+
+    bedrock_session_t *sess = NULL;
+    if (bedrock_open_file(src_path, &sess, errbuf, errbuf_size) != BEDROCK_OK) {
+        return -1;
+    }
+    const char *dl = bedrock_session_datalink_name(sess);
+    conv_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    snprintf(ctx.addr_a, sizeof(ctx.addr_a), "%s", addr_a ? addr_a : "");
+    snprintf(ctx.addr_b, sizeof(ctx.addr_b), "%s", addr_b ? addr_b : "");
+    ctx.max_count = cap;
+    ctx.link_type = bedcode_link_from_name(dl);
+    ctx.datalink = dl ? dl : "EN10MB";
+    ctx.bedins_lock = mgr->bedins_lock;
+    ctx.bedins_ref = mgr->bedins_ref;
+    ctx.sb = sb;
+
+    sb_append_char(sb, '[');
+    bedrock_capture(sess, 0, on_conv_packet, &ctx, errbuf, errbuf_size);
     sb_append_char(sb, ']');
     bedrock_close(sess);
     return 0;

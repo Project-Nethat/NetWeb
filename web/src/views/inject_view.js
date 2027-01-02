@@ -12,7 +12,7 @@ import { clear, el } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { openSchemaPicker } from './inject_picker.js';
 import { getHierarchyDoc } from '../config/protocol_hierarchy.js';
-import { extractBuilderFromPacket, identifyBedcodeIdFromPacket, recalcRadiotapFields } from '../core/packet_to_builder.js';
+import { extractActionBuilderFromPacket, extractBuilderFromPacket, identifyBedcodeIdFromPacket, recalcRadiotapFields } from '../core/packet_to_builder.js';
 import { validateInjectionConfig } from '../core/packet_validator.js';
 
 export function createInjectView({ store, drivers, contextMenu }) {
@@ -800,9 +800,72 @@ export function createInjectView({ store, drivers, contextMenu }) {
     }
   }
 
+  async function openFromAction(pkt, action) {
+    if (!pkt || !action?.target_id) return;
+    if (schemas.length === 0) {
+      try {
+        const sres = await drivers.inject.listSchemas();
+        schemas = Array.isArray(sres.schemas) ? sres.schemas : [];
+        clear(schemaSel);
+        for (const sc of schemas) {
+          schemaSel.appendChild(el('option', { value: String(sc.bedcode_id), text: `${sc.bedcode_id} · ${sc.name}` }));
+        }
+      } catch { /* ignore */ }
+    }
+    const targetId = Number(action.target_id);
+    const schema = await drivers.inject.getSchema(targetId).catch(() => null);
+    if (!schema) {
+      await openFromPacket(pkt);
+      return;
+    }
+    const extracted = extractActionBuilderFromPacket(pkt, schema, action);
+    const capSrc = store.getState().capture?.source || '';
+    const iface = store.getState().interfaces?.some((it) => it.name === capSrc)
+      ? capSrc
+      : (store.getState().interfaces?.[0]?.name || '');
+    const winName = `${action.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 26)}-${pkt.id || jobs.size + 1}`;
+    try {
+      const res = await drivers.inject.saveJob({
+        name: winName,
+        iface,
+        bedcode_id: targetId,
+        use_raw_hex: 0,
+        raw_hex: '',
+        interval_ms: targetId === 5010 ? 100 : 1000,
+        count: 0,
+        fields: extracted.fields,
+        vars: [],
+      });
+      if (Array.isArray(res.jobs)) {
+        jobs.clear();
+        for (const j of res.jobs) jobs.set(j.id, j);
+      }
+      if (res.id) {
+        activeId = res.id;
+        const job = jobs.get(res.id);
+        if (job) {
+          job.fields = extracted.fields;
+          job.use_raw_hex = false;
+          syncFormFromJob(job);
+        }
+        activeSchema = schema;
+        renderTabs();
+        renderVarsTable();
+        schemaSel.value = String(schema.bedcode_id);
+        renderFieldsPanel();
+        renderGuardrails();
+        previewEl.textContent = `Action "${action.label}" from packet #${pkt.id}.\nFill any empty required fields, then click Build Hex or Send Once.`;
+        store.setState({ alert: { kind: 'ok', text: `${action.label} pre-filled from packet #${pkt.id}.` } });
+      }
+    } catch (err) {
+      store.setState({ alert: { kind: 'err', text: err.message } });
+    }
+  }
+
   return {
     el: root,
     openFromPacket,
+    openFromAction,
     onShow() {
       initData();
       if (!pollTimer) pollTimer = setInterval(syncJobs, 800);

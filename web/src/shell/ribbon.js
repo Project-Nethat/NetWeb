@@ -17,7 +17,10 @@ export function createRibbon({ tabs, getGroups, commands, contextMenu, store, on
         'aria-selected': activeView === tab.id ? 'true' : 'false',
         title: `${tab.label} (${tab.shortcut || ''})`,
         html: `${icon(tab.icon)}<span>${tab.label}</span>`,
-        onClick: () => onSelectView(tab.id),
+        onClick: () => {
+        store.setState({ ribbonGroup: '' });
+        onSelectView(tab.id);
+      },
       });
       tabsEl.appendChild(btn);
     }
@@ -83,6 +86,7 @@ export function createRibbon({ tabs, getGroups, commands, contextMenu, store, on
   const update = (s) => {
     const key = [
       s.activeView,
+      s.ribbonGroup || '',
       s.capture?.running ? 1 : 0,
       s.selectedPacket?.id || 0,
       s.terminal?.pty?.running ? 1 : 0,

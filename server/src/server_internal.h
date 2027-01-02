@@ -13,7 +13,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-#define NH_RING_SIZE       512
+#define NH_RING_SIZE       50
 #define NH_RAW_PREVIEW_MAX 512
 #define NH_TIME_BUCKETS    60
 #define NH_MAX_PROTO_ITEMS 16
@@ -153,6 +153,13 @@ int capture_mgr_serialize_page_json(capture_mgr_t *mgr,
                                     strbuf_t *sb,
                                     char *errbuf,
                                     size_t errbuf_size);
+int capture_mgr_serialize_conversation_json(capture_mgr_t *mgr,
+                                            const char *addr_a,
+                                            const char *addr_b,
+                                            size_t max_count,
+                                            strbuf_t *sb,
+                                            char *errbuf,
+                                            size_t errbuf_size);
 
 void capture_mgr_serialize_status_json(capture_mgr_t *mgr, strbuf_t *sb);
 void capture_mgr_serialize_stats_json(capture_mgr_t *mgr, strbuf_t *sb);

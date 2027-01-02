@@ -13,8 +13,10 @@ export function createCaptureDriver(http) {
     validateFilter: (filter) => http.post('/api/filter/validate', { filter }),
     getStatus: () => http.get('/api/status'),
     getStats: () => http.get('/api/stats'),
-    getPackets: (since = 0, limit = 200) => http.get(`/api/packets?since=${since}&limit=${limit}`),
-    getPacketsPage: (offset = 0, limit = 100) => http.get(`/api/packets/page?offset=${offset}&limit=${limit}`),
+    getPackets: (since = 0, limit = 50) => http.get(`/api/packets?since=${since}&limit=${limit}`),
+    getPacketsPage: (offset = 0, limit = 50) => http.get(`/api/packets/page?offset=${offset}&limit=${limit}`),
+    getConversation: (a, b, limit = 300) =>
+      http.get(`/api/capture/conversation?a=${encodeURIComponent(a || '')}&b=${encodeURIComponent(b || '')}&limit=${limit}`),
     savePcap: (path) => http.post('/api/capture/save', { path }),
     uploadPcap: async (file) => {
       const res = await fetch('/api/capture/upload', { method: 'POST', body: file });

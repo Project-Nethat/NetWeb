@@ -25,6 +25,9 @@ import { createRulesView } from './views/rules_view.js';
 import { createPythonView } from './views/python_view.js';
 import { createInjectView } from './views/inject_view.js';
 import { createHelpView } from './views/help_view.js';
+import { createActivitiesView } from './views/activities_view.js';
+import { openConversationModal } from './views/conversation_modal.js';
+import { classifyPacketActivity } from './core/activity_engine.js';
 
 const http = createHttpDriver('');
 const drivers = {
@@ -39,10 +42,13 @@ const drivers = {
 const commands = createCommandRegistry();
 const store = createStore({
   activeView: 'capture',
+  ribbonGroup: '',
   sseConnected: false,
   capture: { running: false, source: '' },
   stats: { total_packets: 0, total_bytes: 0, pps: 0, protocols: [], talkers: [], ports: [] },
   packets: [],
+  activities: [],
+  schemas: [],
   selectedPacket: null,
   inspectorTab: 'bedins',
   dumpFormat: 'hex',
@@ -57,6 +63,7 @@ const store = createStore({
 const contextMenu = createContextMenu();
 
 const captureView = createCaptureView({ store, drivers, commands, contextMenu });
+const activitiesView = createActivitiesView({ store, commands });
 const analyticsView = createAnalyticsView({ store });
 const terminalView = createTerminalPageView({ store, drivers, commands, contextMenu });
 const interfacesView = createInterfacesView({ store, drivers, commands, contextMenu });
@@ -67,6 +74,7 @@ const helpView = createHelpView();
 
 const views = {
   capture: captureView,
+  activities: activitiesView,
   analytics: analyticsView,
   terminal: terminalView,
   interfaces: interfacesView,
@@ -80,13 +88,14 @@ let shell = null;
 
 async function refreshAll() {
   try {
-    const [ifaces, presets, status, stats, rules, term] = await Promise.all([
+    const [ifaces, presets, status, stats, rules, term, schemasRes] = await Promise.all([
       drivers.capture.listInterfaces().catch(() => ({ interfaces: [] })),
       drivers.capture.listPresets().catch(() => ({ presets: [] })),
       drivers.capture.getStatus().catch(() => ({})),
       drivers.capture.getStats().catch(() => ({})),
       drivers.rules.getState().catch(() => ({})),
       drivers.terminal.getStatus().catch(() => ({})),
+      drivers.inject.listSchemas().catch(() => ({ schemas: [] })),
     ]);
     store.setState({
       interfaces: ifaces.interfaces || [],
@@ -94,6 +103,7 @@ async function refreshAll() {
       capture: status,
       stats,
       rules,
+      schemas: schemasRes.schemas || store.getState().schemas || [],
       terminal: term.alpine ? { alpine: term.alpine, pty: term.pty } : store.getState().terminal,
     });
   } catch (err) {
@@ -122,15 +132,17 @@ async function pollTerminalStatus() {
   } catch { /* ignore */ }
 }
 
-const nav = (id, shortcut) => ({ id: `nav.${id}`, shortcut, run: () => shell?.selectView(id) });
+const nav = (id, shortcut) => ({ id: `nav.${id}`, shortcut, run: () => { store.setState({ ribbonGroup: '' }); shell?.selectView(id); } });
 commands.register(nav('capture', 'Alt+1'));
-commands.register(nav('analytics', 'Alt+2'));
-commands.register(nav('terminal', 'Alt+3'));
-commands.register(nav('interfaces', 'Alt+4'));
-commands.register(nav('rules', 'Alt+5'));
-commands.register(nav('python', 'Alt+6'));
-commands.register(nav('inject', 'Alt+7'));
-commands.register(nav('help', 'Alt+8'));
+commands.register(nav('activities', 'Alt+2'));
+commands.register(nav('analytics', 'Alt+3'));
+commands.register(nav('terminal', 'Alt+4'));
+commands.register(nav('interfaces', 'Alt+5'));
+commands.register(nav('rules', 'Alt+6'));
+commands.register(nav('python', 'Alt+7'));
+commands.register(nav('inject', 'Alt+8'));
+commands.register(nav('help', 'Alt+9'));
+commands.register({ id: 'activities.clear', run: () => store.setState({ activities: [] }) });
 commands.register({
   id: 'help.topic',
   run: (topicId) => {
@@ -270,6 +282,36 @@ commands.register({ id: 'dump.hex', run: () => store.setState({ dumpFormat: 'hex
 commands.register({ id: 'dump.bin', run: () => store.setState({ dumpFormat: 'bin' }) });
 commands.register({ id: 'dump.ascii', run: () => store.setState({ dumpFormat: 'ascii' }) });
 
+commands.register({
+  id: 'packet.followConversation',
+  isEnabled: () => {
+    const p = store.getState().selectedPacket;
+    return !!(p && p.src && p.dst);
+  },
+  run: (explicitPkt) => {
+    const pkt = explicitPkt || store.getState().selectedPacket;
+    if (!pkt?.src || !pkt?.dst) return;
+    openConversationModal({
+      addrA: pkt.src,
+      addrB: pkt.dst,
+      drivers,
+      store,
+      onSelectPacket: (p) => {
+        store.setState({ selectedPacket: p });
+        shell?.selectView('capture');
+      },
+    });
+  },
+});
+commands.register({
+  id: 'packet.runAction',
+  run: async (pkt, action) => {
+    if (!pkt || !action) return;
+    store.setState({ selectedPacket: pkt, ribbonGroup: '' });
+    shell?.selectView('inject');
+    await injectView.openFromAction(pkt, action);
+  },
+});
 commands.register({
   id: 'packet.editAndSend',
   shortcut: 'Ctrl+Shift+E',
@@ -423,13 +465,25 @@ drivers.stream.connect({
   onPacket: (pkt) => {
     store.setState((s) => {
       const next = [...s.packets, pkt];
-      if (next.length > 512) next.splice(0, next.length - 512);
-      return { packets: next };
+      if (next.length > 50) next.splice(0, next.length - 50);
+
+      let nextActs = s.activities || [];
+      const act = classifyPacketActivity(pkt);
+      if (act) {
+        const last = nextActs[nextActs.length - 1];
+        if (last && last.kind === act.kind && last.actor === act.actor) {
+          nextActs = [...nextActs.slice(0, -1), { ...last, count: last.count + 1, ts_us: pkt.ts_us || pkt.timestamp_us, packet: pkt }];
+        } else {
+          nextActs = [...nextActs, { ...act, count: 1, ts_us: pkt.ts_us || pkt.timestamp_us, protocol: pkt.protocol, packet: pkt }];
+          if (nextActs.length > 250) nextActs = nextActs.slice(-250);
+        }
+      }
+      return { packets: next, activities: nextActs };
     });
   },
   onStats: (stats) => store.setState({ stats }),
   onStatus: (capture) => store.setState({ capture }),
-  onClear: () => store.setState({ packets: [], selectedPacket: null }),
+  onClear: () => store.setState({ packets: [], activities: [], selectedPacket: null }),
 });
 
 refreshAll();

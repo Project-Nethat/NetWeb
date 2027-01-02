@@ -2,6 +2,7 @@
 import { clear, el, escapeHtml } from '../core/dom.js';
 import { formatTimeUs, hexToBytes } from '../core/format.js';
 import { icon } from '../core/icons.js';
+import { identifyBedcodeIdFromPacket } from '../core/packet_to_builder.js';
 import { openFilterPresetPicker } from './filter_picker.js';
 
 export function createCaptureView({ store, drivers, commands, contextMenu }) {
@@ -74,13 +75,13 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
     el('label', { text: 'BPF' }), filterInp, applyBtn,
   ]);
 
-  const PAGE_SIZE = 100;
+  const PAGE_SIZE = 50;
   let pageMode = 'live'; // 'live' (tail) or 'paged' (disk/history offset)
   let pageOffset = 0;
   let pagedRows = [];
 
-  const prevPageBtn = el('button', { type: 'button', class: 'btn', style: 'padding:1px 6px;font-size:10.5px;', text: '◀ Prev 100' });
-  const nextPageBtn = el('button', { type: 'button', class: 'btn', style: 'padding:1px 6px;font-size:10.5px;', text: 'Next 100 ▶' });
+  const prevPageBtn = el('button', { type: 'button', class: 'btn', style: 'padding:1px 6px;font-size:10.5px;', text: '◀ Prev 50' });
+  const nextPageBtn = el('button', { type: 'button', class: 'btn', style: 'padding:1px 6px;font-size:10.5px;', text: 'Next 50 ▶' });
   const liveTailBtn = el('button', { type: 'button', class: 'btn btn-primary', style: 'padding:1px 6px;font-size:10.5px;', text: 'Live Tail' });
 
   const tableBody = el('tbody');
@@ -274,8 +275,22 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
       ]);
       contextMenu.bindContextMenu(tr, () => {
         store.setState({ selectedPacket: p });
+        const bid = identifyBedcodeIdFromPacket(p);
+        const schemas = store.getState().schemas || [];
+        const sc = schemas.find((x) => Number(x.bedcode_id) === Number(bid));
+        const actions = Array.isArray(sc?.actions) ? sc.actions : [];
+        const actionSub = actions.length > 0
+          ? actions.map((act) => ({
+            label: act.label,
+            icon: 'send',
+            action: () => commands.run('packet.runAction', p, act),
+          }))
+          : [{ label: 'No paired actions for this frame', disabled: true }];
+
         return [
-          { label: 'Edit and Send', icon: 'send', action: () => commands.run('packet.editAndSend', p) },
+          { label: 'Follow Conversation', icon: 'activity', disabled: !p.src || !p.dst, action: () => commands.run('packet.followConversation', p) },
+          { label: 'Packet Specific Actions', icon: 'send', submenu: actionSub },
+          { label: 'Edit and Send', icon: 'code', action: () => commands.run('packet.editAndSend', p) },
           { type: 'separator' },
           { label: 'Copy Summary', icon: 'copy', action: () => commands.run('packet.copySummary') },
           { label: 'Copy Full JSON', icon: 'code', action: () => commands.run('packet.copyJson') },

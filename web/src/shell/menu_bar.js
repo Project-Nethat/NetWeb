@@ -15,6 +15,9 @@ export function createMenuBar({ menus, contextMenu, store }) {
     }
     triggers.forEach((btn, k) => btn.classList.toggle('open', k === key));
     openKey = key;
+    if (['file', 'edit', 'view', 'terminal', 'tools', 'help'].includes(key)) {
+      store.setState({ ribbonGroup: key === 'terminal' ? 'terminal' : (key === 'help' ? 'help' : key) });
+    }
     contextMenu.openBelow(triggers.get(key), menuDef.items(), {
       onClose: () => {
         triggers.forEach((btn) => btn.classList.remove('open'));

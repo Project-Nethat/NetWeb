@@ -259,3 +259,83 @@ export function extractBuilderFromPacket(pkt, schema) {
     fields,
   };
 }
+
+/**
+ * Intelligently populates a target schema's builder fields from a captured packet
+ * and a `.bedins` action descriptor (`{ target_id, swap_addrs, clear, set }`),
+ * swapping peer addresses/ports/IPs and keeping required user-supplied fields empty.
+ */
+export function extractActionBuilderFromPacket(pkt, targetSchema, action) {
+  const base = extractBuilderFromPacket(pkt, targetSchema);
+  if (!targetSchema || !Array.isArray(targetSchema.fields)) return base;
+
+  const map = new Map();
+  for (const f of base.fields) map.set(f.key, f.value);
+
+  const decodedMap = new Map();
+  const tlvMap = new Map();
+  collectTreeFields(pkt?.bedins_tree?.nodes || [], decodedMap, tlvMap);
+
+  const getOrig = (k) => {
+    if (decodedMap.has(k)) return String(decodedMap.get(k)).trim();
+    if (map.has(k)) return String(map.get(k)).trim();
+    return '';
+  };
+
+  if (action?.swap_addrs) {
+    const swapPairs = [
+      ['addr1', 'addr2'],
+      ['dst_mac', 'src_mac'],
+      ['dst_ip', 'src_ip'],
+      ['dst_port', 'src_port'],
+      ['tha', 'sha'],
+      ['tpa', 'spa'],
+      ['ra', 'ta'],
+    ];
+    for (const [a, b] of swapPairs) {
+      const va = getOrig(a);
+      const vb = getOrig(b);
+      if (vb) map.set(a, vb);
+      if (va) map.set(b, va);
+    }
+    /* Avoid setting broadcast ff:ff:ff:ff:ff:ff as a transmitter/BSSID. */
+    for (const txKey of ['addr2', 'addr3', 'src_mac', 'sha']) {
+      if (String(map.get(txKey) || '').toLowerCase() === 'ff:ff:ff:ff:ff:ff') {
+        map.set(txKey, '');
+      }
+    }
+  }
+
+  if (action?.set) {
+    for (const pair of String(action.set).split(',')) {
+      const eq = pair.indexOf('=');
+      if (eq > 0) {
+        const k = pair.slice(0, eq).trim();
+        const v = pair.slice(eq + 1).trim();
+        if (k) map.set(k, v);
+      }
+    }
+  }
+
+  if (action?.clear) {
+    for (const k of String(action.clear).split(',')) {
+      const key = k.trim();
+      if (key) map.set(key, '');
+    }
+  }
+
+  const fields = [];
+  for (const sf of targetSchema.fields) {
+    if (map.has(sf.name)) {
+      fields.push({ key: sf.name, value: map.get(sf.name) });
+    }
+  }
+  recalcRadiotapFields(targetSchema, fields);
+
+  return {
+    bedcodeId: Number(action?.target_id || targetSchema.bedcode_id),
+    useRawHex: false,
+    rawHex: base.rawHex,
+    fields,
+  };
+}
