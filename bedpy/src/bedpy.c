@@ -136,7 +136,7 @@ static PyMethodDef k_nh_methods[] = {
 static struct PyModuleDef k_nh_module = {
     PyModuleDef_HEAD_INIT,
     "_nethat_native",
-    "Native bridge for the NetHat embedded Python runner.",
+    "Native bridge for the Readwire embedded Python runner.",
     -1,
     k_nh_methods,
     NULL, NULL, NULL, NULL

@@ -1,17 +1,17 @@
 # 07 — `bedpy` Python 3 Scripting & `nethat` API
 
-NetHat embeds a **full CPython 3.14 interpreter** (`bedpy/`). Every standard library module (`socket`, `json`, `urllib.request`, `struct`, `hashlib`, `pathlib`, `datetime`, etc.) is available — so you can log packets to disk, parse raw binary protocols, or send alerts over TCP/UDP/HTTP to another server IP.
+Readwire embeds a **full CPython 3.14 interpreter** (`bedpy/`). Every standard library module (`socket`, `json`, `urllib.request`, `struct`, `hashlib`, `pathlib`, `datetime`, etc.) is available — so you can log packets to disk, parse raw binary protocols, or send alerts over TCP/UDP/HTTP to another server IP.
 
-- Header: [bedpy.h](file:///home/psycatwrist/Projects/NetHat/bedpy/include/bedpy.h)
-- Implementation: [bedpy.c](file:///home/psycatwrist/Projects/NetHat/bedpy/src/bedpy.c)
-- Sample script: [eapol_handshake_logger.py](file:///home/psycatwrist/Projects/NetHat/scripts/eapol_handshake_logger.py)
+- Header: [bedpy.h](file:///home/psycatwrist/Projects/Readwire/bedpy/include/bedpy.h)
+- Implementation: [bedpy.c](file:///home/psycatwrist/Projects/Readwire/bedpy/src/bedpy.c)
+- Sample script: [eapol_handshake_logger.py](file:///home/psycatwrist/Projects/Readwire/scripts/eapol_handshake_logger.py)
 
 ---
 
 ## How `bedpy` Works Under the Hood
 
 1. At server startup, `bedpy_create()` registers a tiny native C module (`_nethat_native`) via `PyImport_AppendInittab()` and calls `Py_Initialize()`.
-2. A bootstrap script redirects `sys.stdout` and `sys.stderr` to NetHat's thread-safe **512-line console ring buffer**, and builds the `nethat` Python module.
+2. A bootstrap script redirects `sys.stdout` and `sys.stderr` to Readwire's thread-safe **512-line console ring buffer**, and builds the `nethat` Python module.
 3. The startup thread releases Python's **GIL** (`PyEval_SaveThread()`).
 4. Whenever a packet arrives (on the capture thread) or you run code (on an HTTP thread), `bedpy` acquires the GIL (`PyGILState_Ensure()`), runs Python, flushes stdout/stderr, and releases the GIL.
 
@@ -127,7 +127,7 @@ def on_ssh(pkt):
 ```
 
 ### 4. Built-in WPA2 EAPOL 4-Way Handshake Logger
-Upload [scripts/eapol_handshake_logger.py](file:///home/psycatwrist/Projects/NetHat/scripts/eapol_handshake_logger.py) in **`#/terminal` → Upload `.py`** (or pick it from the **Templates** dropdown). It:
+Upload [scripts/eapol_handshake_logger.py](file:///home/psycatwrist/Projects/Readwire/scripts/eapol_handshake_logger.py) in **`#/terminal` → Upload `.py`** (or pick it from the **Templates** dropdown). It:
 - Hooks `@nethat.on_id(4000)` (plus Wi-Fi LLC/SNAP fallback)
 - Classifies **M1/4, M2/4, M3/4, M4/4**
 - Logs **AP/STA MAC**, **replay counter**, **ANonce**, **SNonce**, and **MIC**

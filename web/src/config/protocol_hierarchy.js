@@ -1,5 +1,5 @@
 /**
- * Layman short & long descriptions for every level of the .bedins protocol hierarchy.
+ * Layman short & long descriptions for every level of the .trs protocol hierarchy.
  * Helps complete beginners understand *why* each layer and packet family exists.
  */
 export const HIERARCHY_DOCS = {

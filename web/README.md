@@ -1,4 +1,4 @@
-# NetHat Web UI (`web/`)
+# Readwire Web UI (`web/`)
 
 Standalone, **zero-build** desktop-class Single Page Application (SPA) built with native ES modules and a **Workbench / Ribbon Architecture** locked to `100vw x 100vh`.
 

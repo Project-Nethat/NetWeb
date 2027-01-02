@@ -2,8 +2,8 @@
 
 `bedrock` is a tiny, intuitive C wrapper around **`libpcap`**. It hides boilerplate (`pcap_if_t` linked lists, `bpf_program` compilation, `pcap_breakloop`, error buffers) behind clean C11 structs and status codes.
 
-- Header: [bedrock.h](file:///home/psycatwrist/Projects/NetHat/bedrock/include/bedrock.h)
-- Internal shared header: [bedrock_internal.h](file:///home/psycatwrist/Projects/NetHat/bedrock/src/internal/bedrock_internal.h)
+- Header: [bedrock.h](file:///home/psycatwrist/Projects/Readwire/bedrock/include/bedrock.h)
+- Internal shared header: [bedrock_internal.h](file:///home/psycatwrist/Projects/Readwire/bedrock/src/internal/bedrock_internal.h)
 - Modular source layout:
   ```text
   bedrock/src/
@@ -155,4 +155,4 @@ See runnable examples in `examples/list_ifaces.c`, `examples/open_session.c`, `e
 
 ---
 
-Next: [04 — Bedcode C Decoder](04-bedcode-c-decoder.md)
+Next: [04 — Trail C Decoder](04-bedcode-c-decoder.md)

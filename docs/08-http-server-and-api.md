@@ -2,10 +2,10 @@
 
 `server/` implements a completely self-contained **HTTP/1.1 + Server-Sent Events (SSE)** server using POSIX sockets and `pthread` (one detached worker thread per connection, `SIGPIPE` ignored so closed tabs never crash the server).
 
-- Public header: [nethat_server.h](file:///home/psycatwrist/Projects/NetHat/server/include/nethat_server.h)
-- HTTP router: [http_server.c](file:///home/psycatwrist/Projects/NetHat/server/src/http_server.c)
-- Capture manager: [capture_mgr.c](file:///home/psycatwrist/Projects/NetHat/server/src/capture_mgr.c)
-- Virtual interfaces: [viface_mgr.c](file:///home/psycatwrist/Projects/NetHat/server/src/viface_mgr.c)
+- Public header: [nethat_server.h](file:///home/psycatwrist/Projects/Readwire/server/include/nethat_server.h)
+- HTTP router: [http_server.c](file:///home/psycatwrist/Projects/Readwire/server/src/http_server.c)
+- Capture manager: [capture_mgr.c](file:///home/psycatwrist/Projects/Readwire/server/src/capture_mgr.c)
+- Virtual interfaces: [viface_mgr.c](file:///home/psycatwrist/Projects/Readwire/server/src/viface_mgr.c)
 
 Static assets are strictly allow-listed to `/`, `/index.html`, `/styles.css`, and `/app.js` — no arbitrary filesystem reads.
 
@@ -42,12 +42,12 @@ Static assets are strictly allow-listed to `/`, `/index.html`, `/styles.css`, an
 
 ---
 
-## `.bedins` Rules Endpoints
+## `.trs` Rules Endpoints
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/api/bedins` | Returns loaded `path`, `file_count`, `index_count`, and full `entries[]` (`bedcode_id`, `condition`, `protocol`, `file`). |
-| `POST` | `/api/bedins/load` | JSON body: `{"path":"bedins_lib"}`. Loads a file or folder recursively and atomically swaps the live engine. |
+| `POST` | `/api/bedins/load` | JSON body: `{"path":"trs_lib"}`. Loads a file or folder recursively and atomically swaps the live engine. |
 
 ---
 

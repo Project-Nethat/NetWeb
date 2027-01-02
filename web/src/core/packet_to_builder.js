@@ -1,6 +1,6 @@
 /**
  * Converts a captured packet (with its nested `bedins_tree` + raw `hex`)
- * into pre-filled key/value fields matching a .bedins `builder { ... }` schema.
+ * into pre-filled key/value fields matching a .trs `builder { ... }` schema.
  */
 
 function stripEnumSuffix(val) {
@@ -155,8 +155,8 @@ function hexToBytesLocal(hex) {
  *   2. Raw Radiotap + 802.11 Frame Control table (`WIFI_FC_TO_BEDCODE_ID`)
  *   3. Raw Ethernet II EtherType table (`ETHERTYPE_TO_BEDCODE_ID`) & IPv4 protocol table (`IP_PROTO_TO_BEDCODE_ID`)
  */
-export function identifyBedcodeIdFromPacket(pkt) {
-  const btId = Number(pkt?.bedins_tree?.bedcode_id || pkt?.bedcode_id || 0);
+export function identifyTrailIdFromPacket(pkt) {
+  const btId = Number(pkt?.trs_tree?.bedcode_id || pkt?.bedcode_id || 0);
   const raw = hexToBytesLocal(pkt?.hex || pkt?.raw_hex || '');
 
   // If bedins already resolved a specific leaf protocol (not just Radiotap/Ethernet wrapper), trust it.
@@ -192,7 +192,7 @@ export function identifyBedcodeIdFromPacket(pkt) {
 }
 
 export function extractBuilderFromPacket(pkt, schema) {
-  const bedcodeId = identifyBedcodeIdFromPacket(pkt);
+  const bedcodeId = identifyTrailIdFromPacket(pkt);
   const rawHex = String(pkt?.hex || pkt?.raw_hex || '');
 
   if (!bedcodeId || !schema || !Array.isArray(schema.fields)) {
@@ -201,9 +201,9 @@ export function extractBuilderFromPacket(pkt, schema) {
 
   const decodedMap = new Map();
   const tlvMap = new Map();
-  collectTreeFields(pkt?.bedins_tree?.nodes || [], decodedMap, tlvMap);
+  collectTreeFields(pkt?.trs_tree?.nodes || [], decodedMap, tlvMap);
 
-  /* Also map a few C-decoder aliases if .bedins missed something. */
+  /* Also map a few C-decoder aliases if .trs missed something. */
   const fields = [];
   for (const sf of schema.fields) {
     let rawVal = undefined;
@@ -262,14 +262,14 @@ export function extractBuilderFromPacket(pkt, schema) {
 
 /**
  * Intelligently populates a target schema's builder fields from a captured packet
- * and a `.bedins` action descriptor (`{ target_id, swap_addrs, clear, set }`),
+ * and a `.trs` action descriptor (`{ target_id, swap_addrs, clear, set }`),
  * swapping peer addresses/ports/IPs and keeping required user-supplied fields empty.
  */
 export function extractActionBuilderFromPacket(pkt, targetSchema, action) {
   const base = extractBuilderFromPacket(pkt, targetSchema);
   if (!targetSchema || !Array.isArray(targetSchema.fields)) return base;
 
-  const srcId = identifyBedcodeIdFromPacket(pkt);
+  const srcId = identifyTrailIdFromPacket(pkt);
   const targetId = Number(action?.target_id || targetSchema.bedcode_id);
 
   const map = new Map();
@@ -292,7 +292,7 @@ export function extractActionBuilderFromPacket(pkt, targetSchema, action) {
 
   const decodedMap = new Map();
   const tlvMap = new Map();
-  collectTreeFields(pkt?.bedins_tree?.nodes || [], decodedMap, tlvMap);
+  collectTreeFields(pkt?.trs_tree?.nodes || [], decodedMap, tlvMap);
 
   const getOrig = (k) => {
     if (decodedMap.has(k)) return String(decodedMap.get(k)).trim();

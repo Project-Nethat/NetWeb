@@ -1,6 +1,6 @@
 # 02 — Architecture & Dataflow
 
-NetHat is intentionally split into **independent, single-purpose modules** so each piece can be studied, tested, or reused on its own.
+Readwire is intentionally split into **independent, single-purpose modules** so each piece can be studied, tested, or reused on its own.
 
 ---
 
@@ -10,9 +10,9 @@ NetHat is intentionally split into **independent, single-purpose modules** so ea
 flowchart LR
     NIC["NIC / .pcap file"] --> Bedrock["bedrock/ (libpcap wrapper)"]
     Bedrock --> CaptureMgr["server/capture_mgr.c"]
-    CaptureMgr --> Bedcode["bedcode/ (C decoder)"]
+    CaptureMgr --> Trail["bedcode/ (C decoder)"]
     CaptureMgr --> Bedins["bedcode/bedins (rule engine)"]
-    BedinsLib["bedins_lib/ (22 .bedins files)"] --> Bedins
+    BedinsLib["trs_lib/ (22 .trs files)"] --> Bedins
     CaptureMgr --> Bedpy["bedpy/ (Python 3.14 + nethat API)"]
     CaptureMgr --> Ring["512-slot Ring Buffer + Analytics"]
     Ring --> HTTP["server/http_server.c (HTTP/1.1 + SSE)"]
@@ -24,7 +24,7 @@ flowchart LR
 | Module | Depends On | Does **NOT** Depend On |
 |---|---|---|
 | `bedrock/` | `libpcap` | `bedcode`, `bedpy`, `server` |
-| `bedcode/` (incl. `bedins`) | C stdlib only (`curl` via `execvp` only if a `.bedins` file contains `download`/`fetch`) | `libpcap`, `libpython`, `server` |
+| `bedcode/` (incl. `bedins`) | C stdlib only (`curl` via `execvp` only if a `.trs` file contains `download`/`fetch`) | `libpcap`, `libpython`, `server` |
 | `bedpy/` | `bedins.h`, `libpython3.14`, `-pthread` | `libpcap`, `server` |
 | `server/` | `bedrock`, `bedcode`, `bedpy`, POSIX sockets, `-pthread` | Any third-party web framework |
 | `web/` | Browser built-ins only | External CDNs, npm, Node.js |
@@ -56,7 +56,7 @@ When a packet arrives on `bedrock_capture()`'s background thread (`capture_threa
    - pthread_cond_broadcast(&mgr->cond) -> wakes all waiting SSE browser streams
 8. Release mgr->lock.
 9. Outside mgr->lock, if bedpy is active:
-   - Build bedpy_packet_t (using .bedins flat fields, or C fields fallback if empty)
+   - Build bedpy_packet_t (using .trs flat fields, or C fields fallback if empty)
    - Pass full raw bytes (NOT truncated to 512) + py_tree_copy
    - Call bedpy_dispatch(mgr->py, &pp) -> runs matching Python hooks
    - Free py_tree_copy
@@ -69,12 +69,12 @@ Because Python scripts are allowed to call **`nethat.stats()`**, which calls `ca
 
 ## Concurrency & Locks
 
-NetHat uses three mutexes with a strict lock hierarchy:
+Readwire uses three mutexes with a strict lock hierarchy:
 
 1. **`server->bedins_lock`**: Protects swapping/reloading the shared `bedins_engine_t *` pointer (e.g., when a user clicks **Load & Re-index** on `#/rules`) while the capture thread parses packets.
 2. **`mgr->lock`**: Protects the 512-slot packet ring buffer, capture state flags, and analytics counters. Paired with `mgr->cond` so SSE streaming threads sleep efficiently (`pthread_cond_timedwait` up to 500 ms) instead of busy-polling.
 3. **`bp->console_lock`** (in `bedpy`): Protects the 512-line Python console ring buffer shared between capture threads (which call `print()` / `nethat.alert()`), HTTP threads (which poll `/api/python`), and REPL evaluations.
-4. **Python GIL**: After `Py_Initialize()` in `bedpy_create()`, NetHat calls `PyEval_SaveThread()` so the main thread releases the GIL. Every call into Python (`bedpy_load_script`, `bedpy_eval`, `bedpy_stop`, `bedpy_dispatch`) wraps itself in `PyGILState_Ensure()` / `PyGILState_Release()`.
+4. **Python GIL**: After `Py_Initialize()` in `bedpy_create()`, Readwire calls `PyEval_SaveThread()` so the main thread releases the GIL. Every call into Python (`bedpy_load_script`, `bedpy_eval`, `bedpy_stop`, `bedpy_dispatch`) wraps itself in `PyGILState_Ensure()` / `PyGILState_Release()`.
 
 ---
 

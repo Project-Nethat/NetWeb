@@ -156,7 +156,7 @@ export function collectTranslatablePacketItems(pkt) {
     for (const ch of node.children || []) walk(ch, here);
   }
 
-  for (const n of pkt.bedins_tree?.nodes || pkt.bedins?.nodes || []) walk(n, '');
+  for (const n of pkt.trs_tree?.nodes || pkt.trs?.nodes || []) walk(n, '');
 
   // Also include packet payload slice if not already covered
   const pOff = Number(pkt.payload_offset || 0);

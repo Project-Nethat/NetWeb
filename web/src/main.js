@@ -1,5 +1,5 @@
 /**
- * NetHat Workbench Entry Point.
+ * Readwire Workbench Entry Point.
  * Wires together the reactive store, independent communication drivers,
  * command registry, MenuBar, contextual Ribbon, StatusBar, ContextMenu, and Views.
  */
@@ -24,7 +24,7 @@ import { createInterfacesView } from './views/interfaces_view.js';
 import { createRulesView } from './views/rules_view.js';
 import { createPythonView } from './views/python_view.js';
 import { createInjectView } from './views/inject_view.js';
-import { createHelpView } from './views/help_view.js';
+import { createWikiView } from './views/wiki_view.js';
 import { createActivitiesView } from './views/activities_view.js';
 import { openConversationModal } from './views/conversation_modal.js';
 import { classifyPacketActivity } from './core/activity_engine.js';
@@ -70,7 +70,7 @@ const interfacesView = createInterfacesView({ store, drivers, commands, contextM
 const rulesView = createRulesView({ store, drivers, commands });
 const pythonView = createPythonView({ store, drivers, contextMenu });
 const injectView = createInjectView({ store, drivers, contextMenu, commands });
-const helpView = createHelpView();
+const wikiView = createWikiView();
 
 const views = {
   capture: captureView,
@@ -81,7 +81,7 @@ const views = {
   rules: rulesView,
   python: pythonView,
   inject: injectView,
-  help: helpView,
+  wiki: wikiView,
 };
 
 let shell = null;
@@ -141,13 +141,13 @@ commands.register(nav('interfaces', 'Alt+5'));
 commands.register(nav('rules', 'Alt+6'));
 commands.register(nav('python', 'Alt+7'));
 commands.register(nav('inject', 'Alt+8'));
-commands.register(nav('help', 'Alt+9'));
+commands.register(nav('wiki', 'Alt+9'));
 commands.register({ id: 'activities.clear', run: () => store.setState({ activities: [] }) });
 commands.register({
-  id: 'help.topic',
+  id: 'wiki.topic',
   run: (topicId) => {
-    shell?.selectView('help');
-    if (topicId) helpView.selectTopic(topicId);
+    shell?.selectView('wiki');
+    if (topicId) wikiView.selectTopic(topicId);
   },
 });
 
@@ -275,7 +275,7 @@ commands.register({
     store.setState({ packets: [], selectedPacket: null });
   },
 });
-commands.register({ id: 'inspector.bedins', run: () => store.setState({ inspectorTab: 'bedins' }) });
+commands.register({ id: 'inspector.trs', run: () => store.setState({ inspectorTab: 'bedins' }) });
 commands.register({ id: 'inspector.c', run: () => store.setState({ inspectorTab: 'c' }) });
 commands.register({ id: 'inspector.json', run: () => store.setState({ inspectorTab: 'json' }) });
 commands.register({ id: 'dump.hex', run: () => store.setState({ dumpFormat: 'hex' }) });
@@ -346,9 +346,9 @@ commands.register({
   id: 'rules.reload',
   run: async () => {
     try {
-      await drivers.rules.loadPath('bedins_lib');
+      await drivers.rules.loadPath('trs_lib');
       await refreshAll();
-      store.setState({ alert: { kind: 'ok', text: 'Reloaded .bedins standard library.' } });
+      store.setState({ alert: { kind: 'ok', text: 'Reloaded .trs standard library.' } });
     } catch (err) {
       store.setState({ alert: { kind: 'err', text: err.message } });
     }
@@ -460,15 +460,20 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-drivers.stream.connect({
-  onOpen: () => store.setState({ sseConnected: true }),
-  onError: () => store.setState({ sseConnected: false }),
-  onPacket: (pkt) => {
-    store.setState((s) => {
-      const next = [...s.packets, pkt];
-      if (next.length > 50) next.splice(0, next.length - 50);
+/* Coalesce high-rate SSE packets in 150ms batches to prevent UI/DOM lag during bursts. */
+let pendingPkts = [];
+let flushTimer = null;
+function flushPendingPackets() {
+  flushTimer = null;
+  if (pendingPkts.length === 0) return;
+  const batch = pendingPkts;
+  pendingPkts = [];
+  store.setState((s) => {
+    const next = [...s.packets, ...batch];
+    if (next.length > 50) next.splice(0, next.length - 50);
 
-      let nextActs = s.activities || [];
+    let nextActs = s.activities || [];
+    for (const pkt of batch) {
       const act = classifyPacketActivity(pkt);
       if (act) {
         const last = nextActs[nextActs.length - 1];
@@ -479,12 +484,26 @@ drivers.stream.connect({
           if (nextActs.length > 250) nextActs = nextActs.slice(-250);
         }
       }
-      return { packets: next, activities: nextActs };
-    });
+    }
+    return { packets: next, activities: nextActs };
+  });
+}
+
+drivers.stream.connect({
+  onOpen: () => store.setState({ sseConnected: true }),
+  onError: () => store.setState({ sseConnected: false }),
+  onPacket: (pkt) => {
+    pendingPkts.push(pkt);
+    if (!flushTimer) {
+      flushTimer = setTimeout(flushPendingPackets, 150);
+    }
   },
   onStats: (stats) => store.setState({ stats }),
   onStatus: (capture) => store.setState({ capture }),
-  onClear: () => store.setState({ packets: [], activities: [], selectedPacket: null }),
+  onClear: () => {
+    pendingPkts = [];
+    store.setState({ packets: [], activities: [], selectedPacket: null });
+  },
 });
 
 refreshAll();

@@ -108,7 +108,7 @@ static void alpine_install_helpers(const alpine_mgr_t *am, const char *api_url) 
              "export PS1='\\[\\033[1;37m\\]nethat@alpine\\[\\033[0m\\]:\\[\\033[0;37m\\]\\w\\[\\033[0m\\]# '\n"
              "if [ -z \"$NETHAT_BANNER_SHOWN\" ]; then\n"
              "  export NETHAT_BANNER_SHOWN=1\n"
-             "  echo \"NetHat Alpine Linux Environment (apk enabled, root in userns)\"\n"
+             "  echo \"Readwire Alpine Linux Environment (apk enabled, root in userns)\"\n"
              "  echo \"API: $NETHAT_API  |  Helper: nethat-api  |  Workspace: /workspace\"\n"
              "fi\n",
              api_url);
@@ -162,7 +162,7 @@ static void alpine_install_helpers(const alpine_mgr_t *am, const char *api_url) 
         "  stats                           Show traffic analytics\n"
         "  interfaces                      List network interfaces\n"
         "  presets                         List BPF filter presets\n"
-        "  bedins                          List loaded .bedins rules & IDs\n"
+        "  bedins                          List loaded .trs rules & IDs\n"
         "  packets [since_id] [limit]      Fetch decoded packets JSON\n"
         "  start <iface|file> [live|file] [filter]\n"
         "  stop                            Stop active capture\n"
@@ -180,7 +180,7 @@ static void alpine_install_helpers(const alpine_mgr_t *am, const char *api_url) 
     snprintf(p, sizeof(p), "%s/nethat_sdk.py", am->workspace_dir);
     if (!file_exists(p)) {
         const char *sdk =
-            "\"\"\"NetHat Platform API SDK for the Alpine Linux terminal.\"\"\"\n"
+            "\"\"\"Readwire Platform API SDK for the Alpine Linux terminal.\"\"\"\n"
             "import json\n"
             "import os\n"
             "import urllib.request\n\n"
@@ -221,7 +221,7 @@ int alpine_mgr_init(alpine_mgr_t *am, const char *base_dir, const char *api_url)
         if (env != NULL && env[0] != '\0') {
             snprintf(am->base_dir, sizeof(am->base_dir), "%s", env);
         } else {
-            /* Store Alpine rootfs/workspace inside the NetHat project directory rather than
+            /* Store Alpine rootfs/workspace inside the Readwire project directory rather than
                $HOME, so running with `sudo` uses the same workspace as the normal user. */
             char exe[512];
             ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
@@ -237,12 +237,12 @@ int alpine_mgr_init(alpine_mgr_t *am, const char *base_dir, const char *api_url)
                     if (pslash && strcmp(pslash + 1, "bin") == 0) {
                         *pslash = '\0';
                     }
-                    snprintf(am->base_dir, sizeof(am->base_dir), "%s/.nethat/alpine", parent);
+                    snprintf(am->base_dir, sizeof(am->base_dir), "%s/.readwire/alpine", parent);
                     resolved = 1;
                 }
             }
             if (!resolved) {
-                snprintf(am->base_dir, sizeof(am->base_dir), ".nethat/alpine");
+                snprintf(am->base_dir, sizeof(am->base_dir), ".readwire/alpine");
             }
         }
     }

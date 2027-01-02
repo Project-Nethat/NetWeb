@@ -1,18 +1,18 @@
-# 04 — Bedcode C Decoder (`bedcode/`)
+# 04 — Trail C Decoder (`bedcode/`)
 
 `bedcode` is an independent, **zero-`libpcap`** packet decoding library. You hand it raw bytes (`const uint8_t *data, size_t len`) and a link type — it works equally well on live packets, `.pcap` replays, unit-test byte arrays, or microcontroller buffers.
 
-- Header: [bedcode.h](file:///home/psycatwrist/Projects/NetHat/bedcode/include/bedcode.h)
-- Internal helpers: [decode_internal.h](file:///home/psycatwrist/Projects/NetHat/bedcode/src/core/decode_internal.h)
+- Header: [bedcode.h](file:///home/psycatwrist/Projects/Readwire/bedcode/include/bedcode.h)
+- Internal helpers: [decode_internal.h](file:///home/psycatwrist/Projects/Readwire/bedcode/src/core/decode_internal.h)
 
 ---
 
-## Why Have Both `bedcode` (C) and `.bedins` (Rules)?
+## Why Have Both `bedcode` (C) and `.trs` (Rules)?
 
 - **Compiled C decoders (`bedcode.h`)** handle ultra-rich, irregular binary structures like **Radiotap variable presence bitmaps**, **802.11 Information Element chains (RSN/WPA2 ciphers, HT/VHT/HE, Country, BSS Load)**, **EAPOL-Key RSN IE extraction**, **DNS compressed labels**, **DHCP options**, and **TLS ClientHello SNI**.
-- **Declarative `.bedins` rules (`bedins.h`)** let users add, reorganize, distribute, and download new protocol definitions at runtime **without recompiling C** — and assign every protocol a numeric **`bedcode-id`** for Python scripting.
+- **Declarative `.trs` rules (`bedins.h`)** let users add, reorganize, distribute, and download new protocol definitions at runtime **without recompiling C** — and assign every protocol a numeric **`bedcode-id`** for Python scripting.
 
-NetHat runs **both** on every packet and lets you switch views right inside `#/capture` (`.bedins Tree`, `Rich C Decode`, `Raw JSON`).
+Readwire runs **both** on every packet and lets you switch views right inside `#/capture` (`.trs Tree`, `Rich C Decode`, `Raw JSON`).
 
 ---
 
@@ -27,7 +27,7 @@ NetHat runs **both** on every packet and lets you switch views right inside `#/c
 | `bedcode/src/l3/` | `ipv4.c`, `ipv6.c` | IPv4 (IHL, DSCP, TTL, flags, fragment offset), IPv6 (TC, Flow Label, Next Header) |
 | `bedcode/src/l4/` | `tcp.c`, `udp.c`, `icmp.c`, `icmpv6.c`, `igmp.c` | TCP, UDP, ICMPv4, ICMPv6, IGMP |
 | `bedcode/src/l7/` | `dns.c`, `dhcp.c`, `ntp.c`, `http.c`, `tls.c`, `text_protos.c`, `dispatch_l7.c` | DNS, DHCP, NTP, HTTP, TLS (incl. SNI), SSH, FTP, SMTP, POP3, IMAP |
-| `bedcode/src/bedins/` | `bedins_ast.h`, `lexer.c`, `parse_expr.c`, `parse_stmt.c`, `parse_file.c`, `jbuf.c`, `rt_vars.c`, `rt_tree.c`, `exec.c`, `fetch.c`, `index.c`, `api.c` | Declarative `.bedins` parser, dispatch index, evaluator, JSON serializer, remote fetch/sync |
+| `bedcode/src/bedins/` | `bedins_ast.h`, `lexer.c`, `parse_expr.c`, `parse_stmt.c`, `parse_file.c`, `jbuf.c`, `rt_vars.c`, `rt_tree.c`, `exec.c`, `fetch.c`, `index.c`, `api.c` | Declarative `.trs` parser, dispatch index, evaluator, JSON serializer, remote fetch/sync |
 
 ---
 
@@ -91,4 +91,4 @@ gcc -std=c11 -Ibedcode/include my_prog.c build/libbedcode.a -o my_prog
 
 ---
 
-Next: [05 — `.bedins` Language Guide](05-bedins-language-guide.md)
+Next: [05 — `.trs` Language Guide](05-bedins-language-guide.md)

@@ -1,12 +1,12 @@
 /**
- * Hierarchical & Interactive .bedins Rules Library Workbench view.
+ * Hierarchical & Interactive .trs Rules Library Workbench view.
  * Organizes rules into a nested folder tree matching their file paths,
  * with search, expandable folders, and an interactive rule inspector.
  */
 import { clear, el } from '../core/dom.js';
 
 export function createRulesView({ store, drivers, commands }) {
-  const pathInp = el('input', { class: 'input mono', value: 'bedins_lib', style: 'flex:1 1 240px;' });
+  const pathInp = el('input', { class: 'input mono', value: 'trs_lib', style: 'flex:1 1 240px;' });
   const searchInp = el('input', { class: 'input', placeholder: 'Filter rules by protocol, ID, path, or condition…', style: 'flex:1 1 220px;' });
   const loadBtn = el('button', {
     type: 'button',
@@ -15,7 +15,7 @@ export function createRulesView({ store, drivers, commands }) {
     onClick: async () => {
       try {
         await drivers.rules.loadPath(pathInp.value.trim());
-        store.setState({ alert: { kind: 'ok', text: `Loaded .bedins rules from ${pathInp.value.trim()}` } });
+        store.setState({ alert: { kind: 'ok', text: `Loaded .trs rules from ${pathInp.value.trim()}` } });
         commands.run('app.refreshAll');
       } catch (err) {
         store.setState({ alert: { kind: 'err', text: err.message } });
@@ -27,25 +27,25 @@ export function createRulesView({ store, drivers, commands }) {
   const treePane = el('div', { class: 'pane-scroll', style: 'padding:8px;' });
   const detailPane = el('div', { class: 'pane-scroll', style: 'padding:14px;' });
 
-  const expanded = new Set(['bedins_lib', 'bedins_lib/WiFi', 'bedins_lib/Ethernet', 'bedins_lib/IP']);
+  const expanded = new Set(['trs_lib', 'trs_lib/WiFi', 'trs_lib/Ethernet', 'trs_lib/IP']);
   let selectedEntry = null;
 
   function buildPathTree(entries) {
-    const root = { name: 'bedins_lib', path: 'bedins_lib', dirs: new Map(), files: new Map() };
+    const root = { name: 'trs_lib', path: 'trs_lib', dirs: new Map(), files: new Map() };
     for (const e of entries) {
-      const fullPath = String(e.file || 'other.bedins');
+      const fullPath = String(e.file || 'other.trs');
       const parts = fullPath.split('/').filter(Boolean);
       let node = root;
       for (let i = 0; i < parts.length - 1; i++) {
         const seg = parts[i];
-        if (i === 0 && seg === 'bedins_lib') continue;
+        if (i === 0 && seg === 'trs_lib') continue;
         const subPath = `${node.path}/${seg}`;
         if (!node.dirs.has(seg)) {
           node.dirs.set(seg, { name: seg, path: subPath, dirs: new Map(), files: new Map() });
         }
         node = node.dirs.get(seg);
       }
-      const fname = parts[parts.length - 1] || 'unknown.bedins';
+      const fname = parts[parts.length - 1] || 'unknown.trs';
       if (!node.files.has(fname)) node.files.set(fname, []);
       node.files.get(fname).push(e);
     }
@@ -91,7 +91,7 @@ export function createRulesView({ store, drivers, commands }) {
 
     meta.textContent = `${r.file_count || 0} files · ${filtered.length}/${r.index_count || entries.length} rules`;
     if (filtered.length === 0) {
-      treePane.appendChild(el('div', { class: 'empty-state', text: 'No matching .bedins rules found.' }));
+      treePane.appendChild(el('div', { class: 'empty-state', text: 'No matching .trs rules found.' }));
       return;
     }
 
@@ -173,7 +173,7 @@ export function createRulesView({ store, drivers, commands }) {
     ]),
     el('div', { class: 'split-h', style: 'flex:1 1 auto;grid-template-columns:1.35fr 0.95fr;' }, [
       el('div', { class: 'pane border-right' }, [
-        el('div', { class: 'pane-header', text: 'Hierarchical .bedins Library Tree' }),
+        el('div', { class: 'pane-header', text: 'Hierarchical .trs Library Tree' }),
         treePane,
       ]),
       el('div', { class: 'pane' }, [

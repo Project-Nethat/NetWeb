@@ -391,7 +391,7 @@ static void handle_bedins_load(int fd, nethat_server_t *server, const char *body
     path[0] = '\0';
     json_get_string(body, "path", path, sizeof(path));
     if (path[0] == '\0') {
-        send_json_error(fd, 400, "Bad Request", "missing 'path' to .bedins file or folder");
+        send_json_error(fd, 400, "Bad Request", "missing 'path' to .trs file or folder");
         return;
     }
 
@@ -1389,7 +1389,7 @@ int nethat_server_create(const nethat_server_config_t *config,
     server->bedins = bedins_create();
     if (server->bedins != NULL) {
         char berr[128];
-        char bpath[600] = "bedins_lib";
+        char bpath[600] = "trs_lib";
         if (access(bpath, R_OK) != 0) {
             char exe[512];
             ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
@@ -1398,9 +1398,9 @@ int nethat_server_create(const nethat_server_config_t *config,
                 char *slash = strrchr(exe, '/');
                 if (slash) {
                     *slash = '\0';
-                    snprintf(bpath, sizeof(bpath), "%s/../bedins_lib", exe);
+                    snprintf(bpath, sizeof(bpath), "%s/../trs_lib", exe);
                     if (access(bpath, R_OK) != 0) {
-                        snprintf(bpath, sizeof(bpath), "%s/bedins_lib", exe);
+                        snprintf(bpath, sizeof(bpath), "%s/trs_lib", exe);
                     }
                 }
             }
@@ -1411,8 +1411,8 @@ int nethat_server_create(const nethat_server_config_t *config,
     }
     server->py = bedpy_create();
     bedpy_set_stats_cb(server->py, py_stats_callback, &server->mgr);
-    server->mgr.bedins_lock = &server->bedins_lock;
-    server->mgr.bedins_ref = &server->bedins;
+    server->mgr.trs_lock = &server->bedins_lock;
+    server->mgr.trs_ref = &server->bedins;
     server->mgr.py = server->py;
 
     char api_url[128];

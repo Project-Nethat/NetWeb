@@ -1,10 +1,10 @@
-# NetWeb v1.0
+# readwire-http v1.0
 
-The Web Workbench, HTTP/SSE Server, Embedded Python Runtime (`bedpy`), Cross-Platform CLI Manager, and Driver Bridge for the **NetHat** ecosystem (`https://github.com/Project-Nethat/NetWeb`).
+The Web Workbench, HTTP/SSE Server, Embedded Python Runtime (`bedpy`), Cross-Platform CLI Manager, and Driver Bridge for the **Readwire** ecosystem (`https://github.com/readwire/readwire-http`).
 
 ## Architecture & Module Independence
 
-`NetWeb` connects **[Bedrock](https://github.com/psycatwrist/Bedrock)** (capture/TX) and **[Bedcode](https://github.com/psycatwrist/Bedcode)** (dissection/synthesis) strictly through standalone driver modules in [`drivers/`](drivers/):
+`readwire-http` connects **[Bedrock](https://github.com/psycatwrist/Bedrock)** (capture/TX) and **[Trail](https://github.com/psycatwrist/Trail)** (dissection/synthesis) strictly through standalone driver modules in [`drivers/`](drivers/):
 
 - **`server/`** — Multi-threaded C11 HTTP/1.1 + SSE server (`libnethat_server.a`), session `.pcap` disk recorder, paged packet reader, interface manager (`ip`/`iw`), TX frame guardrails, and rootless Alpine Linux PTY bridge.
 - **`web/`** — Zero-build Workbench/Ribbon SPA (`Capture`, `Analytics`, `Terminal`, `Interfaces`, `Rules`, `Bedpy`, `Inject`, `Help`) communicating solely through `web/src/drivers/`.
@@ -14,4 +14,4 @@ The Web Workbench, HTTP/SSE Server, Embedded Python Runtime (`bedpy`), Cross-Pla
 
 ## Installation
 
-Use the standalone native installer binary from **[Project-Nethat/Nethat-Installer](https://github.com/Project-Nethat/Nethat-Installer)**.
+Use the standalone native installer binary from **[readwire/Nethat-Installer](https://github.com/readwire/readwire-installer)**.

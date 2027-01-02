@@ -1,4 +1,4 @@
-/** Top Office-style Ribbon Tab Bar (~30px): File, Capture, Edit, View, Terminal, Tools, Help. */
+/** Top Office-style Ribbon Tab Bar (~30px): File, Capture, Edit, View, Terminal, Tools, Wiki. */
 import { el } from '../core/dom.js';
 
 export function createMenuBar({ menus, store }) {
@@ -9,8 +9,8 @@ export function createMenuBar({ menus, store }) {
 
   const left = el('div', { class: 'menu-bar-left' }, [
     el('div', { class: 'app-brand' }, [
-      el('span', { class: 'brand-mark', text: 'NH' }),
-      el('span', { text: 'NetHat' }),
+      el('span', { class: 'brand-mark', text: 'RW' }),
+      el('span', { text: 'Readwire' }),
     ]),
   ]);
 
@@ -33,7 +33,7 @@ export function createMenuBar({ menus, store }) {
   store.subscribe((s) => {
     const activeRibbon = s.ribbonGroup || (
       s.activeView === 'terminal' ? 'terminal'
-        : s.activeView === 'help' ? 'help'
+        : s.activeView === 'wiki' ? 'wiki'
           : 'capture'
     );
     triggers.forEach((btn, k) => btn.classList.toggle('active', k === activeRibbon));

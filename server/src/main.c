@@ -144,7 +144,7 @@ int main(int argc, char **argv) {
     char errbuf[256];
     nethat_server_t *server = NULL;
     if (nethat_server_create(&cfg, &server, errbuf, sizeof(errbuf)) != 0) {
-        fprintf(stderr, "Failed to start NetHat server: %s\n", errbuf);
+        fprintf(stderr, "Failed to start Readwire server: %s\n", errbuf);
         return 1;
     }
 
@@ -153,20 +153,20 @@ int main(int argc, char **argv) {
     signal(SIGTERM, handle_signal);
 
     printf("\n"
-           "  _   _      _   _   _       _   \n"
-           " | \\ | | ___| |_| | | | __ _| |_ \n"
-           " |  \\| |/ _ \\ __| |_| |/ _` | __|\n"
-           " | |\\  |  __/ |_|  _  | (_| | |_ \n"
-           " |_| \\_|\\___|\\__|_| |_|\\__,_|\\__|\n"
+           "  ____                _          _          \n"
+           " |  _ \\ ___  __ _  __| |_      _(_)_ __ ___ \n"
+           " | |_) / _ \\/ _` |/ _` \\ \\ /\\ / / | '__/ _ \\\n"
+           " |  _ <  __/ (_| | (_| |\\ V  V /| | | |  __/\n"
+           " |_| \\_\\___|\\__,_|\\__,_| \\_/\\_/ |_|_|  \\___|\n"
            "\n"
-           "  NetHat Packet Analysis Server is running!\n"
+           "  Readwire Packet Analysis Server is running!\n"
            "  Open in browser: http://%s:%u\n"
            "  Press Ctrl+C to stop.\n\n",
            nethat_server_host(server),
            (unsigned)nethat_server_port(server));
 
     int rc = nethat_server_run(server);
-    printf("\nShutting down NetHat server...\n");
+    printf("\nShutting down Readwire server...\n");
 
     g_server = NULL;
     nethat_server_destroy(server);

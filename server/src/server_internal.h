@@ -96,7 +96,7 @@ typedef struct capture_mgr {
     bedcode_link_t link_type;
     uint64_t start_time_us;
 
-    /* Optional shared .bedins engine & Python runner hooks (set by server) */
+    /* Optional shared .trs engine & Python runner hooks (set by server) */
     pthread_mutex_t *bedins_lock;
     bedins_engine_t **bedins_ref;
     bedpy_t *py;

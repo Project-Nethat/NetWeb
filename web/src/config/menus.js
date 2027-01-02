@@ -45,8 +45,8 @@ export function buildMenus({ commands, store }) {
       items: () => [],
     },
     {
-      id: 'help',
-      label: 'Help',
+      id: 'wiki',
+      label: 'Wiki',
       items: () => [],
     },
   ];

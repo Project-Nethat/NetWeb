@@ -1,6 +1,6 @@
 /**
  * Multi-Window Interactive Packet Injection Workbench:
- *   - Synthesizes raw packets directly from .bedins schemas & `builder { ... }` blocks
+ *   - Synthesizes raw packets directly from .trs schemas & `builder { ... }` blocks
  *   - Renders smart beginner-friendly controls automatically:
  *       * `flags` -> interactive checkbox grid with layman descriptions
  *       * `enum`  -> dropdown menu with descriptions
@@ -13,7 +13,7 @@ import { formatTimeUs } from '../core/format.js';
 import { icon } from '../core/icons.js';
 import { openSchemaPicker } from './inject_picker.js';
 import { getHierarchyDoc } from '../config/protocol_hierarchy.js';
-import { extractActionBuilderFromPacket, extractBuilderFromPacket, identifyBedcodeIdFromPacket, recalcRadiotapFields } from '../core/packet_to_builder.js';
+import { extractActionBuilderFromPacket, extractBuilderFromPacket, identifyTrailIdFromPacket, recalcRadiotapFields } from '../core/packet_to_builder.js';
 import { validateInjectionConfig } from '../core/packet_validator.js';
 import { getExpectedReplyInfo } from '../core/inject_replies.js';
 import { collectTranslatablePacketItems } from '../core/translate_data.js';
@@ -47,7 +47,7 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
   const infoStrip = el('div', { class: 'schema-info-strip hidden' });
   const guardrailStrip = el('div', { class: 'guardrail-strip hidden' });
   const modeSel = el('select', { class: 'select' }, [
-    el('option', { value: 'schema', text: '.bedins Builder' }),
+    el('option', { value: 'schema', text: '.trs Builder' }),
     el('option', { value: 'raw', text: 'Raw Hex' }),
   ]);
   const intervalInp = el('input', { class: 'input mono', type: 'number', min: '10', value: '1000', style: 'width:80px;' });
@@ -769,7 +769,7 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
       if (contextMenu) {
         contextMenu.bindContextMenu(tr, () => {
           store.setState({ selectedPacket: p });
-          const bid = identifyBedcodeIdFromPacket(p);
+          const bid = identifyTrailIdFromPacket(p);
           const allSchemas = store.getState().schemas || schemas || [];
           const sc = allSchemas.find((x) => Number(x.bedcode_id) === Number(bid));
           const actions = Array.isArray(sc?.actions) ? sc.actions : [];
@@ -863,7 +863,7 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
       } catch { /* ignore */ }
     }
 
-    const bid = identifyBedcodeIdFromPacket(pkt);
+    const bid = identifyTrailIdFromPacket(pkt);
     let schema = null;
     if (bid > 0) {
       schema = await drivers.inject.getSchema(bid).catch(() => null);
@@ -915,7 +915,7 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
         } else {
           renderFieldsPanel();
           renderGuardrails(); renderReplies();
-          previewEl.textContent = `No matching .bedins schema for packet #${pkt.id}; opened in Raw Hex mode.\n${pkt.hex || ''}`;
+          previewEl.textContent = `No matching .trs schema for packet #${pkt.id}; opened in Raw Hex mode.\n${pkt.hex || ''}`;
         }
         store.setState({
           alert: {

@@ -14,21 +14,21 @@ sudo ./bin/nethat                         # Needed for live interface capture / 
 
 ---
 
-## `bin/bedcode` — `.bedins` Dissector CLI
+## `bin/bedcode` — `.trs` Dissector CLI
 
 ```bash
 # Build & display the dispatch index table (with numeric bedcode-ids)
-./bin/bedcode index bedins_lib
+./bin/bedcode index trs_lib
 
 # Validate syntax and fetch URL/path rules without downloading anything
-./bin/bedcode validate bedins_lib --no-fetch
+./bin/bedcode validate trs_lib --no-fetch
 
-# Execute download/fetch/save/sync directives inside a bootstrap .bedins manifest
-./bin/bedcode sync manifest.bedins --dir bedins_lib
+# Execute download/fetch/save/sync directives inside a bootstrap .trs manifest
+./bin/bedcode sync manifest.trs --dir trs_lib
 
 # Decode a raw hex packet directly into nested JSON
-./bin/bedcode parse <hex_bytes> --rules bedins_lib --link EN10MB
-./bin/bedcode parse <hex_bytes> --rules bedins_lib --link IEEE802_11_RADIO
+./bin/bedcode parse <hex_bytes> --rules trs_lib --link EN10MB
+./bin/bedcode parse <hex_bytes> --rules trs_lib --link IEEE802_11_RADIO
 ```
 
 *(Flags `--dir DIR` and `--no-fetch` work before or after positional file/directory arguments.)*
@@ -44,7 +44,7 @@ sudo ./bin/nethat                         # Needed for live interface capture / 
 | `bin/test_filter` | `./bin/test_filter` | Root-free `bedrock_validate_filter()` |
 | `bin/capture` | `sudo ./bin/capture lo 5 "tcp or udp"` | `bedrock_capture()` callback loop |
 | `bin/capture_decode` | `sudo ./bin/capture_decode lo 5` | `bedrock` + `bedcode` together |
-| `bin/bedins_cli` | `./bin/bedins_cli bedins_lib` | Minimal `bedins.h` C example |
+| `bin/bedins_cli` | `./bin/bedins_cli trs_lib` | Minimal `bedins.h` C example |
 
 ---
 
@@ -59,11 +59,11 @@ Linux requires `CAP_NET_RAW` to sniff interfaces. Either:
 ### 2. Wi-Fi monitor interface creation says `iw` not found
 Install `iw` on Arch (`sudo pacman -S iw`) or Debian/Ubuntu (`sudo apt install iw`). Also note you need `sudo` (`CAP_NET_ADMIN`) to create `dummy`, `veth`, `vlan`, or `monitor` interfaces.
 
-### 3. `.bedins` `download` / `fetch` says `invalid save path` or `invalid download URL`
+### 3. `.trs` `download` / `fetch` says `invalid save path` or `invalid download URL`
 Safety guards reject:
 - URLs that aren't `http://` or `https://` (no `file://`, `ftp://`, or spaces)
-- Save paths starting with `/`, containing `..`, `\`, or not ending in `.bedins`
-Use paths like `"IP/TCP/FTP/ftp.bedins"`.
+- Save paths starting with `/`, containing `..`, `\`, or not ending in `.trs`
+Use paths like `"IP/TCP/FTP/ftp.trs"`.
 
 ### 4. Python hook doesn't fire on Wi-Fi EAPOL / Beacons
 - Make sure your capture datalink is `IEEE802_11_RADIO` (monitor mode).

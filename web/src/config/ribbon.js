@@ -9,7 +9,7 @@ export const RIBBON_TABS = [
   { id: 'rules',      label: 'Rules',      icon: 'book',     shortcut: 'Alt+6' },
   { id: 'python',     label: 'Bedpy',      icon: 'code',     shortcut: 'Alt+7' },
   { id: 'inject',     label: 'Inject',     icon: 'send',     shortcut: 'Alt+8' },
-  { id: 'help',       label: 'Help',       icon: 'info',     shortcut: 'Alt+9' },
+  { id: 'wiki',       label: 'Wiki',       icon: 'book',     shortcut: 'Alt+9' },
 ];
 
 export function getRibbonGroups(activeView, state) {
@@ -73,7 +73,7 @@ export function getRibbonGroups(activeView, state) {
           { label: 'Rules', icon: 'book', cmd: 'nav.rules' },
           { label: 'Bedpy', icon: 'code', cmd: 'nav.python' },
           { label: 'Inject', icon: 'send', cmd: 'nav.inject' },
-          { label: 'Help', icon: 'info', cmd: 'nav.help' },
+          { label: 'Wiki', icon: 'book', cmd: 'nav.wiki' },
         ],
       },
     ];
@@ -86,7 +86,7 @@ export function getRibbonGroups(activeView, state) {
         actions: [
           { label: 'Interfaces', icon: 'network', cmd: 'nav.interfaces', primary: true },
           { label: 'Rules Tree', icon: 'book', cmd: 'nav.rules' },
-          { label: 'Reload .bedins', icon: 'refresh', cmd: 'rules.reload' },
+          { label: 'Reload .trs', icon: 'refresh', cmd: 'rules.reload' },
           { label: 'Bedpy Console', icon: 'code', cmd: 'nav.python' },
           { label: 'Packet Injector', icon: 'send', cmd: 'nav.inject' },
           { label: 'Refresh All', icon: 'refresh', cmd: 'app.refreshAll' },
@@ -95,17 +95,17 @@ export function getRibbonGroups(activeView, state) {
     ];
   }
 
-  if (ribbonKey === 'help') {
+  if (ribbonKey === 'wiki') {
     return [
       {
-        label: 'Topics',
+        label: 'Encyclopedia',
         actions: [
-          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('help.topic', 'quickstart') },
-          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('help.topic', 'wifi') },
-          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('help.topic', 'bpf') },
-          { label: '.bedins Rules', icon: 'book', onClick: () => state.commands?.run('help.topic', 'bedins') },
-          { label: 'Terminal & SDK', icon: 'terminal', onClick: () => state.commands?.run('help.topic', 'terminal') },
-          { label: 'Shortcuts & Safety', icon: 'info', onClick: () => state.commands?.run('help.topic', 'shortcuts') },
+          { label: 'Quick Start', icon: 'play', onClick: () => state.commands?.run('wiki.topic', 'quickstart') },
+          { label: 'Wi-Fi & Radiotap', icon: 'radar', onClick: () => state.commands?.run('wiki.topic', 'wifi-monitor-radiotap') },
+          { label: 'Beacons & Probes', icon: 'radar', onClick: () => state.commands?.run('wiki.topic', 'wifi-beacons-probes') },
+          { label: 'BPF Filters', icon: 'filter', onClick: () => state.commands?.run('wiki.topic', 'bpf-filtering') },
+          { label: 'Trail (.trs)', icon: 'book', onClick: () => state.commands?.run('wiki.topic', 'trail-syntax') },
+          { label: 'Custom OTA', icon: 'send', onClick: () => state.commands?.run('wiki.topic', 'trail-custom-ota') },
         ],
       },
       {
@@ -166,7 +166,7 @@ export function getRibbonGroups(activeView, state) {
       {
         label: 'Inspector',
         actions: [
-          { label: '.bedins Tree', cmd: 'inspector.bedins', toggled: (s) => s.inspectorTab === 'bedins' },
+          { label: '.trs Tree', cmd: 'inspector.trs', toggled: (s) => s.inspectorTab === 'bedins' },
           { label: 'C Decode', cmd: 'inspector.c', toggled: (s) => s.inspectorTab === 'c' },
           { label: 'JSON', cmd: 'inspector.json', toggled: (s) => s.inspectorTab === 'json' },
         ],

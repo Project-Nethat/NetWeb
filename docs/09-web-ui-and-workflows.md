@@ -14,7 +14,7 @@ Your main Wireshark-style workspace:
   - *Anti-lag design:* Incoming SSE packets batch inside an 80 ms `requestAnimationFrame` queue, cap at `300` rows, and evict old rows incrementally in O(1) (`firstElementChild.remove()`).
 - **Draggable Horizontal Splitter:** Drag up/down to give more vertical room to either the packet table or the inspector.
 - **Packet Inspector:**
-  - Switch between **`.bedins Tree`** (exact recursive hierarchy with guide lines, `bedcode-id`, byte span, source file), **`Rich C Decode`** (compiled `bedcode` fields including Wi-Fi RSN/BSS Load & TLS SNI), and **`Raw JSON`**.
+  - Switch between **`.trs Tree`** (exact recursive hierarchy with guide lines, `bedcode-id`, byte span, source file), **`Rich C Decode`** (compiled `bedcode` fields including Wi-Fi RSN/BSS Load & TLS SNI), and **`Raw JSON`**.
   - **6 Raw Dump Formats:** `Hex + ASCII`, `Binary`, `ASCII Only`, `Decimal`, `Base64`, `C Array`.
   - **Bidirectional Highlighting:** Hover any tree node or field to highlight its exact bytes in the dump — click to pin. Hover any raw byte to inspect its hex/dec/bin/ASCII representation and highlight every matching tree field.
 
@@ -59,9 +59,9 @@ Full-page embedded CPython 3.14 scripting environment:
 
 ---
 
-## Page 5: `.bedins` Rules (`#/rules`)
+## Page 5: `.trs` Rules (`#/rules`)
 
-- **Loader Bar:** Enter any `.bedins` file or folder (default `bedins_lib`) and click **Load & Re-index** to hot-swap the running dissector engine without restarting the server.
+- **Loader Bar:** Enter any `.trs` file or folder (default `trs_lib`) and click **Load & Re-index** to hot-swap the running dissector engine without restarting the server.
 - **Searchable Dispatch Index Table:** Filter by `bedcode-id`, protocol, match condition, or source file path.
 - **Syntax Quick Reference:** Always handy right beside the table.
 

@@ -2,7 +2,7 @@
 import { clear, el, escapeHtml } from '../core/dom.js';
 import { formatTimeUs, hexToBytes } from '../core/format.js';
 import { icon } from '../core/icons.js';
-import { identifyBedcodeIdFromPacket } from '../core/packet_to_builder.js';
+import { identifyTrailIdFromPacket } from '../core/packet_to_builder.js';
 import { collectTranslatablePacketItems, isLikelyHexString, translateBytes } from '../core/translate_data.js';
 import { openFilterPresetPicker } from './filter_picker.js';
 import { openTranslateModal } from './translate_modal.js';
@@ -93,7 +93,7 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
   const tableCount = el('span', { class: 'mono muted', text: '0 rows' });
   const treeEl = el('div', { class: 'tree-root' }, [el('div', { class: 'empty-state', text: 'Select a packet to inspect its protocol tree.' })]);
   const dumpEl = el('div', { class: 'hexdump' }, [el('div', { class: 'empty-state', text: 'Raw frame bytes appear here.' })]);
-  const inspectorTitle = el('span', { text: 'Protocol Tree (.bedins)' });
+  const inspectorTitle = el('span', { text: 'Protocol Tree (.trs)' });
   const dumpTitle = el('span', { text: 'Frame Bytes (Hex)' });
 
   let hlStart = -1;
@@ -233,7 +233,7 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
       ? 'Rich C Decode (bedcode.h)'
       : tab === 'json'
         ? 'Raw Packet JSON'
-        : 'Protocol Tree (.bedins)';
+        : 'Protocol Tree (.trs)';
     if (!pkt) {
       treeEl.appendChild(el('div', { class: 'empty-state', text: 'Select a packet to inspect.' }));
       return;
@@ -259,9 +259,9 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
       }
       return;
     }
-    const nodes = pkt.bedins_tree?.nodes || pkt.bedins?.nodes || [];
+    const nodes = pkt.trs_tree?.nodes || pkt.trs?.nodes || [];
     if (nodes.length === 0) {
-      treeEl.appendChild(el('div', { class: 'empty-state', text: 'No .bedins rule matched this packet. Switch to "C Decode" in the Ribbon to inspect the built-in decoder.' }));
+      treeEl.appendChild(el('div', { class: 'empty-state', text: 'No .trs rule matched this packet. Switch to "C Decode" in the Ribbon to inspect the built-in decoder.' }));
       return;
     }
     for (const n of nodes) treeEl.appendChild(buildTreeNode(n));
@@ -336,7 +336,7 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
       ]);
       contextMenu.bindContextMenu(tr, () => {
         store.setState({ selectedPacket: p });
-        const bid = identifyBedcodeIdFromPacket(p);
+        const bid = identifyTrailIdFromPacket(p);
         const schemas = store.getState().schemas || [];
         const sc = schemas.find((x) => Number(x.bedcode_id) === Number(bid));
         const actions = Array.isArray(sc?.actions) ? sc.actions : [];

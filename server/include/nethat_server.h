@@ -13,7 +13,7 @@ extern "C" {
 #define NETHAT_DEFAULT_WEB_DIR "web"
 
 /**
- * Configuration for the NetHat local HTTP streaming server.
+ * Configuration for the Readwire local HTTP streaming server.
  */
 typedef struct nethat_server_config {
     char host[64];         /* Bind IPv4/IPv6 address, default "127.0.0.1" */

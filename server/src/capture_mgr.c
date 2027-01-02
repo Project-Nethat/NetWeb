@@ -73,8 +73,8 @@ static void record_time_bucket(capture_mgr_t *mgr, uint64_t sec, uint64_t bytes)
 
 static void free_ring_json_locked(capture_mgr_t *mgr) {
     for (size_t i = 0; i < NH_RING_SIZE; i++) {
-        free(mgr->ring[i].bedins_json);
-        mgr->ring[i].bedins_json = NULL;
+        free(mgr->ring[i].trs_json);
+        mgr->ring[i].trs_json = NULL;
     }
 }
 
@@ -98,7 +98,7 @@ static void on_captured_packet(const bedrock_packet_t *raw, void *user_data) {
     bedcode_packet_t decoded;
     bedcode_decode(raw->data, raw->captured_len, mgr->link_type, &decoded);
 
-    /* Run .bedins engine to attach numeric bedcode-id(s), exact nested JSON tree, and Python hooks. */
+    /* Run .trs engine to attach numeric bedcode-id(s), exact nested JSON tree, and Python hooks. */
     bedins_parsed_t bp;
     memset(&bp, 0, sizeof(bp));
     char *bedins_json = NULL;
@@ -243,7 +243,7 @@ static void on_captured_packet(const bedrock_packet_t *raw, void *user_data) {
         pp.raw_len = raw->captured_len;
         pp.fields = f_ptr;
         pp.field_count = f_cnt;
-        pp.bedins_json = py_tree_copy;
+        pp.trs_json = py_tree_copy;
         bedpy_dispatch(mgr->py, &pp);
     }
     free(py_tree_copy);
@@ -377,7 +377,7 @@ int capture_mgr_start(capture_mgr_t *mgr,
     bedrock_writer_t *recorder = NULL;
     char rec_path[256] = "";
     if (!is_offline) {
-        snprintf(rec_path, sizeof(rec_path), "/tmp/nethat_session_%ld.pcap", (long)getpid());
+        snprintf(rec_path, sizeof(rec_path), "/tmp/readwire_session_%ld.pcap", (long)getpid());
         char werr[BEDROCK_ERRBUF_SIZE];
         if (bedrock_writer_open(session, rec_path, &recorder, werr, sizeof(werr)) != BEDROCK_OK) {
             recorder = NULL;
@@ -904,14 +904,14 @@ static void on_page_packet(const bedrock_packet_t *raw, void *ud) {
                 if (sp.bedcode_id_count > 0) memcpy(sp.bedcode_ids, bp.bedcode_ids, sp.bedcode_id_count * sizeof(uint32_t));
             }
             char berr[128];
-            bedins_parse_to_json(*ctx->bedins_ref, raw->data, raw->captured_len, ctx->datalink, &sp.bedins_json, berr, sizeof(berr));
+            bedins_parse_to_json(*ctx->bedins_ref, raw->data, raw->captured_len, ctx->datalink, &sp.trs_json, berr, sizeof(berr));
         }
         pthread_mutex_unlock(ctx->bedins_lock);
     }
 
     if (ctx->emitted > 0) sb_append_char(ctx->sb, ',');
     serialize_stored_packet_json(&sp, ctx->sb);
-    free(sp.bedins_json);
+    free(sp.trs_json);
     ctx->emitted++;
 }
 
@@ -937,8 +937,8 @@ int capture_mgr_serialize_page_json(capture_mgr_t *mgr,
     ctx.limit = (limit == 0 || limit > 250) ? 50 : limit;
     ctx.link_type = bedcode_link_from_name(dl);
     ctx.datalink = dl ? dl : "EN10MB";
-    ctx.bedins_lock = mgr->bedins_lock;
-    ctx.bedins_ref = mgr->bedins_ref;
+    ctx.trs_lock = mgr->bedins_lock;
+    ctx.trs_ref = mgr->bedins_ref;
     ctx.sb = sb;
 
     sb_append_char(sb, '[');
@@ -1005,14 +1005,14 @@ static void on_conv_packet(const bedrock_packet_t *raw, void *ud) {
                 if (sp.bedcode_id_count > 0) memcpy(sp.bedcode_ids, bp.bedcode_ids, sp.bedcode_id_count * sizeof(uint32_t));
             }
             char berr[128];
-            bedins_parse_to_json(*ctx->bedins_ref, raw->data, raw->captured_len, ctx->datalink, &sp.bedins_json, berr, sizeof(berr));
+            bedins_parse_to_json(*ctx->bedins_ref, raw->data, raw->captured_len, ctx->datalink, &sp.trs_json, berr, sizeof(berr));
         }
         pthread_mutex_unlock(ctx->bedins_lock);
     }
 
     if (ctx->emitted > 0) sb_append_char(ctx->sb, ',');
     serialize_stored_packet_json(&sp, ctx->sb);
-    free(sp.bedins_json);
+    free(sp.trs_json);
     ctx->emitted++;
 }
 
@@ -1061,8 +1061,8 @@ int capture_mgr_serialize_conversation_json(capture_mgr_t *mgr,
     ctx.max_count = cap;
     ctx.link_type = bedcode_link_from_name(dl);
     ctx.datalink = dl ? dl : "EN10MB";
-    ctx.bedins_lock = mgr->bedins_lock;
-    ctx.bedins_ref = mgr->bedins_ref;
+    ctx.trs_lock = mgr->bedins_lock;
+    ctx.trs_ref = mgr->bedins_ref;
     ctx.sb = sb;
 
     sb_append_char(sb, '[');

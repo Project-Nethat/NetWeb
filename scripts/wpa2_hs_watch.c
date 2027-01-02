@@ -1,5 +1,5 @@
 /*
- * wpa2_hs_watch.c — Alpine-ready C11 client for NetHat's HTTP API.
+ * wpa2_hs_watch.c — Alpine-ready C11 client for Readwire's HTTP API.
  *
  * Polls $NETHAT_API/api/packets, logs every unique upcoming 802.11 Beacon,
  * correlates WPA2 4-way handshake Message 1 (ANonce) + Message 2 (SNonce,
@@ -585,7 +585,7 @@ static int try_process_eapol(const uint8_t *raw, size_t len,
     return 0;
 }
 
-/* Watch NetHat API until a Beacon + M1 + M2 handshake is correlated. */
+/* Watch Readwire API until a Beacon + M1 + M2 handshake is correlated. */
 wpa2_handshake_result_t watch_for_wpa2_handshake(const char *api_url,
                                                  const char *passphrase,
                                                  size_t passphrase_len) {
@@ -602,7 +602,7 @@ wpa2_handshake_result_t watch_for_wpa2_handshake(const char *api_url,
     size_t beacon_count = 0, session_count = 0;
     unsigned long long since_id = 0;
 
-    printf("Watching NetHat API at http://%s:%s/api/packets ...\n", host, port);
+    printf("Watching Readwire API at http://%s:%s/api/packets ...\n", host, port);
     fflush(stdout);
 
     while (!res.found) {

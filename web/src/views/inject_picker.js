@@ -171,7 +171,7 @@ export function openSchemaPicker({ schemas, selectedId, onSelect }) {
     onClick: (e) => e.stopPropagation(),
   }, [
     el('div', { class: 'modal-header' }, [
-      el('span', { text: 'Choose Packet Format (.bedins Protocol Hierarchy)' }),
+      el('span', { text: 'Choose Packet Format (.trs Protocol Hierarchy)' }),
       el('button', { type: 'button', class: 'btn btn-ghost btn-icon', html: icon('x'), onClick: close }),
     ]),
     el('div', { class: 'pane-toolbar' }, [searchInp]),

@@ -1,5 +1,5 @@
 /**
- * Generalized Packet Guardrails & Validator across all .bedins packet formats.
+ * Generalized Packet Guardrails & Validator across all .trs packet formats.
  *
  * Returns an array of structured diagnostics:
  *   { severity: 'err' | 'warn' | 'info', code: string, message: string, fix?: { label: string, patch: object } }

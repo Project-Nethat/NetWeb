@@ -1,6 +1,6 @@
 # 01 — Getting Started
 
-This guide explains NetHat from scratch, assumes **zero prior packet-analysis experience**, and walks you through building and running your first capture.
+This guide explains Readwire from scratch, assumes **zero prior packet-analysis experience**, and walks you through building and running your first capture.
 
 ---
 
@@ -23,9 +23,9 @@ Whenever your computer loads a webpage, sends a chat message, or connects to Wi-
 +-------------------------------------------------------------------+
 ```
 
-NetHat:
+Readwire:
 1. **Captures** those raw bytes from a network interface (or a saved `.pcap` file) using **`bedrock`**.
-2. **Decodes** each nested envelope into human-readable fields and a JSON tree using **`bedcode`** + **`.bedins`**.
+2. **Decodes** each nested envelope into human-readable fields and a JSON tree using **`bedcode`** + **`.trs`**.
 3. **Streams** them live to a clean browser dashboard using **`server`** + **`web`**.
 4. **Scripts** automated reactions (alerts, logging, network forwarding) in **Python 3** using **`bedpy`**.
 
@@ -43,7 +43,7 @@ NetHat:
 | **Port** | Number identifying which app/service on a machine receives the data (e.g. `80` HTTP, `443` HTTPS, `53` DNS, `22` SSH). |
 | **Endianness** | Byte order of multi-byte numbers. Network protocols are usually **big-endian**; Wi-Fi Radiotap/802.11 is **little-endian**. |
 | **Monitor Mode** | Special Wi-Fi adapter mode that captures raw radio frames (Beacons, Probe Requests, EAPOL 4-way handshakes) even before joining a network. |
-| **`bedcode-id`** | Numeric identifier assigned to each `.bedins` protocol definition (e.g. `4000` for EAPOL, `5010` for Wi-Fi Beacon). |
+| **`bedcode-id`** | Numeric identifier assigned to each `.trs` protocol definition (e.g. `4000` for EAPOL, `5010` for Wi-Fi Beacon). |
 
 ---
 
@@ -66,7 +66,7 @@ Install the build toolchain and libraries:
 
 ## Building & Running Tests
 
-From the NetHat repository root:
+From the Readwire repository root:
 
 ```bash
 make          # Compiles all static libraries, bin/nethat, bin/bedcode, examples, tests
@@ -76,13 +76,13 @@ make test     # Runs all 4 root-free unit test suites
 Expected passing output ends with:
 ```text
 All bedcode tests passed!
-All .bedins engine tests passed!
+All .trs engine tests passed!
 [PASS] test_bedpy (decorator, on_id, fields, REPL)
 ```
 
 ---
 
-## Starting the NetHat Web App
+## Starting the Readwire Web App
 
 ### Option A: Interactive prompt
 ```bash

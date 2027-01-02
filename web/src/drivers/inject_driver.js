@@ -1,4 +1,4 @@
-/** Driver for Bedcode packet synthesis & Bedrock scheduled packet injection. */
+/** Driver for Trail packet synthesis & Bedrock scheduled packet injection. */
 
 export function createInjectDriver(http) {
   return {

@@ -1,19 +1,19 @@
-# 05 — `.bedins` Declarative Dissector Language Guide
+# 05 — `.trs` Declarative Dissector Language Guide
 
-`.bedins` is NetHat's custom human-readable language for defining **packet parsing schemes**, **dispatch conditions**, **`bedcode-id`s**, and **remote library downloads** — without editing or recompiling C code.
+`.trs` is Readwire's custom human-readable language for defining **packet parsing schemes**, **dispatch conditions**, **`bedcode-id`s**, and **remote library downloads** — without editing or recompiling C code.
 
-- Public API: [bedins.h](file:///home/psycatwrist/Projects/NetHat/bedcode/include/bedins.h)
-- Parser: [bedins_parse.c](file:///home/psycatwrist/Projects/NetHat/bedcode/src/bedins_parse.c)
-- Engine: [bedins_engine.c](file:///home/psycatwrist/Projects/NetHat/bedcode/src/bedins_engine.c)
+- Public API: [bedins.h](file:///home/psycatwrist/Projects/Readwire/bedcode/include/bedins.h)
+- Parser: [bedins_parse.c](file:///home/psycatwrist/Projects/Readwire/bedcode/src/bedins_parse.c)
+- Engine: [bedins_engine.c](file:///home/psycatwrist/Projects/Readwire/bedcode/src/bedins_engine.c)
 
 ---
 
 ## How the Dispatch Index Works
 
-Instead of scanning every `.bedins` file for every packet:
+Instead of scanning every `.trs` file for every packet:
 1. When you load files/folders via `bedins_add_file()` or `bedins_add_dir()`, the engine reads every `when` condition from every `protocol` block.
 2. It inserts those conditions into a **flat dispatch index table** pointing directly back to `(file_idx, proto_idx)`.
-3. One `.bedins` file may declare **multiple** `protocol` blocks (like `WiFi/Management/auth_assoc.bedins` declaring 5 protocols) — each creates its own index entry pointing back to that file.
+3. One `.trs` file may declare **multiple** `protocol` blocks (like `WiFi/Management/auth_assoc.trs` declaring 5 protocols) — each creates its own index entry pointing back to that file.
 4. When a packet arrives, `bedins` looks up the link type (e.g. `link == "EN10MB"` or `link == "IEEE802_11_RADIO"`), executes that protocol block, and follows `next` statements straight through the index table.
 
 ---
@@ -66,7 +66,7 @@ protocol MyProto {
 | Spaced hex string | `when bytes[0, 4] == "de ad be ef"` | Spaces, colons, dashes, underscores allowed |
 | ASCII prefix | `when ascii[0, 4] == "SSH-"` | Exact ASCII byte match (up to 16 bytes) |
 
-> **Tip:** Inside `tcp.bedins`, `next bytes = 0` triggers a magic lookup at the TCP payload offset — so `when ascii[0, 4] == "GET "` in `http.bedins` matches at the start of the HTTP payload, **not** byte 0 of the Ethernet frame! Note also that `bytes[off, len]` / `ascii[off, len]` inside a `when` dispatch rule only matches `==` (use `!=` inside `if` / `while`), and when a `link` rule like `EN10MB` matches first, byte rules run only once a parent calls `next bytes = 0` (or the `next port` fallback).
+> **Tip:** Inside `tcp.trs`, `next bytes = 0` triggers a magic lookup at the TCP payload offset — so `when ascii[0, 4] == "GET "` in `http.trs` matches at the start of the HTTP payload, **not** byte 0 of the Ethernet frame! Note also that `bytes[off, len]` / `ascii[off, len]` inside a `when` dispatch rule only matches `==` (use `!=` inside `if` / `while`), and when a `link` rule like `EN10MB` matches first, byte rules run only once a parent calls `next bytes = 0` (or the `next port` fallback).
 
 ---
 
@@ -114,28 +114,28 @@ protocol MyProto {
 
 ## Remote Download, Save & Sync Directives
 
-A `.bedins` file can act as a **bootstrap manifest** that downloads other `.bedins` files over HTTP/HTTPS, creates missing nested folders automatically, saves them atomically, and immediately indexes them into `bedcode`:
+A `.trs` file can act as a **bootstrap manifest** that downloads other `.trs` files over HTTP/HTTPS, creates missing nested folders automatically, saves them atomically, and immediately indexes them into `bedcode`:
 
 ```text
-download "https://example.com/lib/ftp.bedins" save "IP/TCP/FTP/ftp.bedins" sync
-fetch    "https://example.com/lib/ssh.bedins" to   "IP/TCP/SSH/ssh.bedins"
-download "https://example.com/extra.bedins"   save "Custom/extra.bedins"   nosync
+download "https://example.com/lib/ftp.trs" save "IP/TCP/FTP/ftp.trs" sync
+fetch    "https://example.com/lib/ssh.trs" to   "IP/TCP/SSH/ssh.trs"
+download "https://example.com/extra.trs"   save "Custom/extra.trs"   nosync
 ```
 
 - `download` and `fetch` are synonyms; `save` and `to` are synonyms.
 - `sync` (default) immediately parses & indexes the saved file into the running engine; `nosync` saves to disk only.
 - **Built-in security guards:**
   - Only `http://` and `https://` URLs allowed (enforced via C validator + `curl --proto =http,https`).
-  - Destination must be a **relative `*.bedins` path** with safe characters (`[A-Za-z0-9._/-]`) — leading `/`, `\`, and `..` traversal are rejected.
+  - Destination must be a **relative `*.trs` path** with safe characters (`[A-Za-z0-9._/-]`) — leading `/`, `\`, and `..` traversal are rejected.
   - Runs `curl` via `fork()` + `execvp()` (never through a shell), with 30s timeout and 4 MB max filesize, into a temp file before atomic `rename()`.
   - Nested manifest depth capped at `4`.
 
 Test a manifest with the CLI:
 ```bash
-./bin/bedcode sync my_manifest.bedins --dir bedins_lib
-./bin/bedcode validate my_manifest.bedins --no-fetch   # syntax & URL/path check only
+./bin/bedcode sync my_manifest.trs --dir trs_lib
+./bin/bedcode validate my_manifest.trs --no-fetch   # syntax & URL/path check only
 ```
 
 ---
 
-Next: [06 — `.bedins` Standard Library](06-bedins-standard-library.md)
+Next: [06 — `.trs` Standard Library](06-bedins-standard-library.md)
