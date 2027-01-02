@@ -1,25 +1,133 @@
 # Bedrock C API Reference (`bedrock.h`)
 
-**Bedrock** (`github.com/readwire/Bedrock`) is Readwire's pure C11 capture, BPF filtering, `.pcap` recording, and raw packet injection library. It wraps `libpcap` behind a clean, thread-safe, zero-decoder API. Link your C11 binary or shared library with:
+**Bedrock** (`github.com/readwire/Bedrock`) is Readwire's pure C11 packet capture, BPF filtering, `.pcap` recording, interface discovery, and raw frame injection library. It wraps `libpcap` behind a clean, opaque-handle, zero-decoder API so applications never need to `#include <pcap/pcap.h>`.
+
+Link your C11 binary or shared library with:
 
 ```bash
-cc -std=c11 my_tool.c -lbedrock -lpcap -o my_tool
+cc -std=c11 my_tool.c -lbedrock -lpcap -lpthread -o my_tool
 ```
 
-> **Note:** Every Bedrock function that can fail accepts an `err` buffer and `errsz` capacity (use `BEDROCK_ERRBUF_SIZE`), and returns `BEDROCK_OK` (`0`) on success or a non-zero `bedrock_status_t` error code on failure.
+> **Note:** Every Bedrock function that can fail accepts an optional `char *errbuf` and `size_t errbuf_size` (recommended capacity: `BEDROCK_ERRBUF_SIZE`, which is `256` bytes) and returns a `bedrock_status_t` code (`BEDROCK_OK == 0` on success). Passing `NULL, 0` for `errbuf, errbuf_size` is always safe if you only need the status code.
 
 ---
 
-## 1. Interface Discovery
+## 1. Constants, Status Codes & Error Handling
 
-Use `bedrock_list_interfaces()` to inspect available host network interfaces, their addresses, and their operational flags before opening a capture session.
+### `BEDROCK_ERRBUF_SIZE`
 
-| Function | Purpose | Memory Ownership |
+```c
+#define BEDROCK_ERRBUF_SIZE 256
+```
+
+Default buffer size recommended for human-readable error strings populated by Bedrock functions. Internal helper `bedrock_write_err()` guarantees null-termination via `snprintf()` and silently ignores `NULL` or `0`-length buffers.
+
+### `bedrock_status_t`
+
+| Enumerator | Value | `bedrock_strerror()` Label | When It Occurs |
+| :--- | :---: | :--- | :--- |
+| `BEDROCK_EOF` | `2` | `"end of stream"` | `bedrock_next()` reached end of `.pcap` file or was stopped via `bedrock_stop()`. |
+| `BEDROCK_TIMEOUT` | `1` | `"timeout"` | `bedrock_next()` waited `timeout_ms` ms with no matching packet arriving. |
+| `BEDROCK_OK` | `0` | `"ok"` | Operation succeeded. |
+| `BEDROCK_ERR_INVALID_ARG` | `-1` | `"invalid argument"` | `NULL` pointer, empty string, invalid config (`snaplen <= 0`), or TX on offline `.pcap`. |
+| `BEDROCK_ERR_NOMEM` | `-2` | `"out of memory"` | Heap allocation (`calloc` / `strdup`) failed. |
+| `BEDROCK_ERR_PCAP` | `-3` | `"libpcap error"` | Underlying `libpcap` call failed (details written to `errbuf`). |
+| `BEDROCK_ERR_NOT_FOUND` | `-4` | `"resource not found"` | Requested network interface or file does not exist (`PCAP_ERROR_NO_SUCH_DEVICE`). |
+| `BEDROCK_ERR_PERMISSION` | `-5` | `"permission denied"` | Process lacks `CAP_NET_RAW` / `CAP_NET_ADMIN` or file read/write permission (`PCAP_ERROR_PERM_DENIED`). |
+| `BEDROCK_ERR_FILTER` | `-6` | `"invalid filter expression"` | BPF syntax error or expression incompatible with the session's datalink type. |
+
+### `bedrock_strerror()`
+
+```c
+const char *bedrock_strerror(bedrock_status_t status);
+```
+
+Returns a static, null-terminated human-readable label for any `bedrock_status_t` value (or `"unknown error"` for unrecognized values). Callers must **never** `free()` the returned pointer.
+
+```c
+bedrock_status_t st = bedrock_open("eth0", NULL, &sess, err, sizeof(err));
+if (st != BEDROCK_OK) {
+    fprintf(stderr, "Open failed [%s]: %s\n", bedrock_strerror(st), err);
+}
+```
+
+---
+
+## 2. Core Data Structures
+
+### Opaque Handles
+
+- `typedef struct bedrock_session bedrock_session_t;` — Represents an open live capture/TX handle or offline `.pcap` reader. Created by `bedrock_open()` or `bedrock_open_file()`; released by `bedrock_close()`.
+- `typedef struct bedrock_writer bedrock_writer_t;` — Represents an open `.pcap` file writer bound to a session's datalink type and snaplen. Created by `bedrock_writer_open()`; flushed and released by `bedrock_writer_close()`.
+
+### `bedrock_config_t`
+
+```c
+typedef struct bedrock_config {
+    int snaplen;     /* Max bytes captured per packet (default: 65535) */
+    int promiscuous; /* Non-zero to enable promiscuous mode (default: 1) */
+    int timeout_ms;  /* Read timeout in milliseconds (default: 1000) */
+} bedrock_config_t;
+```
+
+Always initialize from `bedrock_config_default()` and override only the fields you want to change. Note that `snaplen` must be `> 0` and `timeout_ms` must be `>= 0`.
+
+### `bedrock_packet_t` & `bedrock_packet_cb`
+
+```c
+typedef struct bedrock_packet {
+    uint64_t timestamp_us; /* Capture timestamp in microseconds since Unix epoch */
+    uint32_t captured_len; /* Number of bytes available in `data` */
+    uint32_t wire_len;     /* Original packet size on the wire */
+    const uint8_t *data;   /* Borrowed pointer to raw packet bytes */
+} bedrock_packet_t;
+
+typedef void (*bedrock_packet_cb)(const bedrock_packet_t *packet, void *user_data);
+```
+
+> **Important:** `packet->data` is a **borrowed** pointer owned by `libpcap`. It is valid **only** for the duration of the `bedrock_packet_cb` callback (in `bedrock_capture()`) or until the next `bedrock_next()` / `bedrock_close()` call. Always `memcpy()` the bytes if you need to retain them beyond the callback.
+
+### `bedrock_iface_t` & `bedrock_iface_list_t`
+
+```c
+typedef struct bedrock_iface {
+    char *name;            /* System interface name, e.g. "lo", "wlan0" */
+    char *description;     /* Optional human-readable description, or NULL */
+    char **addresses;      /* Array of formatted IPv4/IPv6 address strings */
+    size_t address_count;  /* Number of entries in `addresses` */
+    int is_loopback;       /* Non-zero if loopback interface */
+    int is_up;             /* Non-zero if interface is administratively up */
+    int is_running;        /* Non-zero if interface is running / connected */
+} bedrock_iface_t;
+
+typedef struct bedrock_iface_list {
+    bedrock_iface_t *items;
+    size_t count;
+} bedrock_iface_list_t;
+```
+
+---
+
+## 3. Interface Discovery & Address Formatting
+
+| Function | Signature | Ownership |
 | :--- | :--- | :--- |
-| `bedrock_list_interfaces(&list, err, errsz)` | Enumerates all host network interfaces (`eth0`, `mon0`, `lo`, etc.) with addresses and flags. | Caller must free with `bedrock_free_interfaces()`. |
-| `bedrock_free_interfaces(list)` | Frees the linked list allocated by `bedrock_list_interfaces()`. | Safe to call on `NULL`. |
+| `bedrock_list_interfaces` | `bedrock_status_t bedrock_list_interfaces(bedrock_iface_list_t *out_list, char *errbuf, size_t errbuf_size)` | `out_list` owns all memory; free with `bedrock_free_interfaces()`. |
+| `bedrock_free_interfaces` | `void bedrock_free_interfaces(bedrock_iface_list_t *list)` | Safe on `NULL` or already-freed list. |
 
-### Example: List All Host Interfaces in C
+### Internal Address Formatting (`src/interfaces/format_addr.c`)
+
+When `bedrock_list_interfaces()` walks `pcap_findalldevs()`'s address list, it calls the internal helper `bedrock_format_sockaddr()` (in [`src/interfaces/format_addr.c`](file:///home/psycatwrist/Readwire/bedrock/src/interfaces/format_addr.c)):
+
+```c
+int bedrock_format_sockaddr(const struct sockaddr *sa, char *buf, size_t buflen);
+```
+
+- Converts `AF_INET` (IPv4) and `AF_INET6` (IPv6) socket addresses into printable strings via `inet_ntop()`, returning `1`.
+- Skips non-IP entries that `libpcap` includes in device lists (such as `AF_PACKET` link-layer MAC entries or netlink addresses), returning `0`.
+- As a result, `iface.addresses[0 .. iface.address_count - 1]` in `bedrock_iface_list_t` contains clean IPv4/IPv6 strings ready for display.
+
+### Example: Enumerating Host Interfaces
 
 ```c
 #include "bedrock.h"
@@ -27,94 +135,145 @@ Use `bedrock_list_interfaces()` to inspect available host network interfaces, th
 
 int main(void) {
     char err[BEDROCK_ERRBUF_SIZE];
-    bedrock_iface_t *list = NULL;
+    bedrock_iface_list_t list = { 0 };
 
-    if (bedrock_list_interfaces(&list, err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "Interface discovery failed: %s\n", err);
+    bedrock_status_t st = bedrock_list_interfaces(&list, err, sizeof(err));
+    if (st != BEDROCK_OK) {
+        fprintf(stderr, "Interface discovery failed [%s]: %s\n",
+                bedrock_strerror(st), err);
         return 1;
     }
 
-    for (const bedrock_iface_t *it = list; it != NULL; it = it->next) {
-        printf("%-12s %s\n", it->name, it->description ? it->description : "");
+    for (size_t i = 0; i < list.count; i++) {
+        const bedrock_iface_t *it = &list.items[i];
+        printf("%-12s up=%d run=%d lo=%d %s\n",
+               it->name, it->is_up, it->is_running, it->is_loopback,
+               it->description ? it->description : "");
+        for (size_t j = 0; j < it->address_count; j++) {
+            printf("    addr: %s\n", it->addresses[j]);
+        }
     }
 
-    bedrock_free_interfaces(list);
+    bedrock_free_interfaces(&list);
     return 0;
 }
 ```
 
 ---
 
-## 2. Session Lifecycle & Datalink Inspection
-
-A `bedrock_session_t *` represents either a live capture/TX handle on a network interface or an offline reader on a `.pcap` file.
+## 4. Session Lifecycle & Metadata Inspection
 
 | Function | Purpose | Notes |
 | :--- | :--- | :--- |
-| `bedrock_open(iface, &cfg, &sess, err, errsz)` | Opens a live capture and raw TX handle on `iface` (e.g., `"mon0"`, `"eth0"`). | Pass `NULL` for `&cfg` to use sensible defaults (promiscuous mode, standard snaplen & timeout). |
-| `bedrock_open_file(path, &sess, err, errsz)` | Opens an offline `.pcap` file for replay through the exact same capture API. | Read-only session; `bedrock_send_packet()` is not valid on file sessions. |
-| `bedrock_close(sess)` | Closes the `pcap_t` handle and frees all session resources. | Safe to call on `NULL`. |
-| `bedrock_session_datalink_name(sess)` | Returns the session's DLT name string (`"EN10MB"`, `"IEEE802_11_RADIO"`, `"LINUX_SLL"`, etc.). | Pass directly to Trail's `bedcode_link_from_name()` or `bedins_parse_packet()`. |
+| `bedrock_config_default(void)` | Returns `bedrock_config_t` with defaults (`snaplen=65535`, `promiscuous=1`, `timeout_ms=1000`). | Pass `&cfg` or `NULL` to `bedrock_open()`. |
+| `bedrock_open(iface, cfg, &sess, err, errsz)` | Opens a live capture and TX handle on `iface`. | Uses `pcap_create()` + `pcap_activate()`. Maps `PCAP_ERROR_NO_SUCH_DEVICE` to `BEDROCK_ERR_NOT_FOUND` and `PCAP_ERROR_PERM_DENIED` to `BEDROCK_ERR_PERMISSION`. |
+| `bedrock_open_file(path, &sess, err, errsz)` | Opens an existing `.pcap` file for offline replay. | Read-only (`bedrock_send()` rejects offline sessions). |
+| `bedrock_close(sess)` | Closes `pcap_t` and frees all session memory. | Safe to call on `NULL`. |
+| `bedrock_session_iface(sess)` | Returns bound interface name or `.pcap` path. | Returns `NULL` if `sess` is `NULL`. |
+| `bedrock_session_datalink_name(sess)` | Returns libpcap DLT name (`"EN10MB"`, `"IEEE802_11_RADIO"`, `"LINUX_SLL"`). | Returns `"unknown"` if unavailable, or `NULL` if `sess` is `NULL`. |
+| `bedrock_session_filter(sess)` | Returns the active BPF filter string. | Returns `NULL` if no filter is active or `sess` is `NULL`. |
 
 ---
 
-## 3. BPF Filtering & Validation
+## 5. BPF Filtering & Validation
 
-Bedrock compiles Berkeley Packet Filters against the session's **real datalink type** and protects live sessions with atomic rollback.
-
-| Function | Purpose | Privileges Required |
+| Function | Signature | Behavior |
 | :--- | :--- | :--- |
-| `bedrock_set_filter(sess, expr, err, errsz)` | Compiles and applies BPF `expr` against `sess`'s real DLT. Rolls back cleanly if `expr` is invalid. | Same as session (`CAP_NET_RAW` for live, none for file). |
-| `bedrock_validate_filter(expr, err, errsz)` | Root-free BPF syntax check compiled against `DLT_EN10MB`. | **None** (safe in unprivileged UI/CLI). |
+| `bedrock_set_filter` | `bedrock_status_t bedrock_set_filter(bedrock_session_t *session, const char *filter_expr, char *errbuf, size_t errbuf_size)` | Compiles `filter_expr` against `session`'s real datalink type. Pass `""` to clear the filter. On failure, **rolls back atomically** and preserves the previous filter. |
+| `bedrock_validate_filter` | `bedrock_status_t bedrock_validate_filter(const char *filter_expr, char *errbuf, size_t errbuf_size)` | Root-free syntax check compiled against `DLT_EN10MB` (`pcap_open_dead`). Returns `BEDROCK_OK` or `BEDROCK_ERR_FILTER`. |
 
-> **Tip:** Passing `""` (empty string) to `bedrock_set_filter()` clears the active BPF filter and resumes capturing all frames on the interface.
+> **Tip:** `bedrock_validate_filter()` compiles against `DLT_EN10MB`, so 802.11-specific expressions like `wlan type mgt subtype beacon` require an open `IEEE802_11_RADIO` session with `bedrock_set_filter()` (or `pcap_open_dead(DLT_IEEE802_11_RADIO, 65535)`).
 
 ---
 
-## 4. Capture Loops, Synchronous Polling & Stopping
+## 6. Capture Loops, Pull Mode & Stopping
 
-Bedrock supports two capture patterns depending on whether your program is event-driven or pull-based:
+### `bedrock_capture()`
 
-| Function | Purpose | Return / Behavior |
+```c
+bedrock_status_t bedrock_capture(bedrock_session_t *session,
+                                 int max_packets,
+                                 bedrock_packet_cb callback,
+                                 void *user_data,
+                                 char *errbuf,
+                                 size_t errbuf_size);
+```
+
+Runs a blocking `pcap_loop()` invoking `callback(packet, user_data)` for each matching packet.
+- Pass `max_packets <= 0` to capture continuously until EOF (offline `.pcap`) or `bedrock_stop(session)`.
+- Returns `BEDROCK_OK` both on natural completion (`max_packets` reached or EOF) and on graceful `bedrock_stop()`.
+
+### `bedrock_next()`
+
+```c
+bedrock_status_t bedrock_next(bedrock_session_t *session,
+                              bedrock_packet_t *out_packet,
+                              char *errbuf,
+                              size_t errbuf_size);
+```
+
+Pull-style alternative to `bedrock_capture()`. Zeroes `out_packet` before calling `pcap_next_ex()`, and returns:
+- `BEDROCK_OK` (`0`): A packet was written to `out_packet`.
+- `BEDROCK_TIMEOUT` (`1`): `timeout_ms` expired with no packet arriving.
+- `BEDROCK_EOF` (`2`): End of `.pcap` file reached or stopped via `bedrock_stop()`.
+- Negative `bedrock_status_t`: Error (details in `errbuf`).
+
+### `bedrock_stop()`
+
+```c
+void bedrock_stop(bedrock_session_t *session);
+```
+
+Calls `pcap_breakloop(session->handle)` to interrupt an active `bedrock_capture()` or `bedrock_next()`. Explicitly safe on `NULL`, inside POSIX signal handlers, and from another thread.
+
+---
+
+## 7. PCAP Disk Recording (`bedrock_writer_*`)
+
+| Function | Signature | Purpose |
 | :--- | :--- | :--- |
-| `bedrock_capture(sess, max_pkts, cb, user, err, errsz)` | Runs a capture loop invoking `cb(pkt, user)` for each packet. | `max_pkts > 0` stops after `max_pkts`; `0` runs until EOF (file) or `bedrock_stop(sess)`. |
-| `bedrock_next_packet(sess, &pkt, err, errsz)` | Pulls a single packet synchronously without a callback. | Returns `1` if a packet was read, `0` on timeout/EOF, or negative on error. |
-| `bedrock_stop(sess)` | Thread-safe and signal-safe way to break out of `bedrock_capture()`. | Can be called from a `SIGINT` handler or another worker thread. |
+| `bedrock_writer_open` | `bedrock_status_t bedrock_writer_open(bedrock_session_t *session, const char *path, bedrock_writer_t **out_writer, char *errbuf, size_t errbuf_size)` | Creates a `.pcap` file at `path` inheriting `session`'s datalink type and snaplen; immediately writes the 24-byte global header. |
+| `bedrock_writer_write` | `bedrock_status_t bedrock_writer_write(bedrock_writer_t *writer, const bedrock_packet_t *packet, char *errbuf, size_t errbuf_size)` | Splits `packet->timestamp_us` into `tv_sec`/`tv_usec` and writes one `.pcap` record; checks `ferror()` on `pcap_dump_file()`. |
+| `bedrock_writer_close` | `void bedrock_writer_close(bedrock_writer_t *writer)` | Flushes buffered records, closes the file, and frees `writer`. Safe on `NULL`. |
 
-### What Is Inside `bedrock_packet_t`?
-
-When `cb` or `bedrock_next_packet()` delivers a `bedrock_packet_t`, you receive:
-
-- `pkt->data` (`const uint8_t *`): Raw frame bytes starting at the session's link layer.
-- `pkt->captured_len` (`uint32_t`): Number of bytes actually captured (`caplen`).
-- `pkt->wire_len` (`uint32_t`): Original on-wire frame length (`len`).
-- `pkt->ts_sec` / `pkt->ts_usec`: Microsecond-precision capture timestamp.
+For a deep dive into streaming capture-to-disk and `readwire-http`'s 50-packet UI paging, see [Bedrock PCAP Disk Writer & 50-Packet UI Paging](file:///home/psycatwrist/Readwire/readwire-http/web/wiki/platform/bedrock_pcap_writer.md).
 
 ---
 
-## 5. Raw Frame Injection
+## 8. Raw Frame Injection (`bedrock_send`)
 
-| Function | Purpose | Notes |
-| :--- | :--- | :--- |
-| `bedrock_send_packet(sess, data, len, err, errsz)` | Transmits `len` raw bytes from `data` out of an open live `bedrock_session_t`. | Works on `EN10MB` and `IEEE802_11_RADIO` live sessions. |
+```c
+bedrock_status_t bedrock_send(bedrock_session_t *session,
+                              const uint8_t *data,
+                              size_t len,
+                              char *errbuf,
+                              size_t errbuf_size);
+```
 
-> **Note:** In `drivers/c/nethat_bridge.c`, `nethat_bridge_build_and_send()` calls `bedins_build_packet()` to synthesize bytes from a `.trs` schema and immediately transmits them on a `bedrock_session_t`.
+Transmits `len` raw bytes from `data` onto a live `bedrock_session_t` via `pcap_inject()`.
+- Rejects `NULL` sessions, offline `.pcap` sessions (`session->is_offline`), `NULL` data, and `len == 0` with `BEDROCK_ERR_INVALID_ARG`.
+- Rejects `pcap_inject()` errors and short writes (`sent != len`) with `BEDROCK_ERR_PCAP`.
 
----
-
-## 6. PCAP Disk Recording (`bedrock_writer_*`)
-
-| Function | Purpose |
-| :--- | :--- |
-| `bedrock_writer_open(sess, path, &w, err, errsz)` | Creates a `.pcap` file at `path` whose link-layer header matches `sess`. |
-| `bedrock_writer_write(w, &pkt, err, errsz)` | Appends one `bedrock_packet_t` to the open `.pcap` writer. |
-| `bedrock_writer_close(w)` | Flushes stdio buffers and closes the `.pcap` file cleanly. |
+For Radiotap TX headers, `mac80211`/`rtw89` monitor TX internals, and rate/MTU guardrails, see [Bedrock Raw Frame Transmission & TX Guardrails](file:///home/psycatwrist/Readwire/readwire-http/web/wiki/platform/bedrock_tx_injection.md).
 
 ---
 
-## Complete C Examples
+## 9. Memory Ownership & Thread-Safety Rules
 
-### Example 1: Live Capture with Signal-Safe `bedrock_stop()` & PCAP Recording
+1. **One capture loop per session:** Never call `bedrock_capture()` or `bedrock_next()` on the same `bedrock_session_t *` from two threads simultaneously (`libpcap` handles are not internally locked for concurrent reads).
+2. **Cross-thread `bedrock_stop()`:** Calling `bedrock_stop(sess)` from a signal handler or another thread while `bedrock_capture()` is blocked is explicitly supported.
+3. **Borrowed packet bytes:** `pkt->data` is only valid inside the callback or until the next `bedrock_next()` / `bedrock_close()`.
+4. **Owned resources:**
+   - `bedrock_list_interfaces()` -> free with `bedrock_free_interfaces()`.
+   - `bedrock_open()` / `bedrock_open_file()` -> free with `bedrock_close()`.
+   - `bedrock_writer_open()` -> free with `bedrock_writer_close()` **before** `bedrock_close()`.
+   - `bedrock_strerror()`, `bedrock_session_iface()`, `bedrock_session_datalink_name()`, `bedrock_session_filter()` -> borrowed static/session pointers; **never** `free()`.
+
+---
+
+## 10. Multi-Threaded C Recipes
+
+### Recipe 1: Live Capture with Signal-Safe `bedrock_stop()` & PCAP Recording
 
 ```c
 #include "bedrock.h"
@@ -134,9 +293,13 @@ static void on_sigint(int sig) {
 static void on_pkt(const bedrock_packet_t *pkt, void *ud) {
     (void)ud;
     char err[BEDROCK_ERRBUF_SIZE];
-    printf("Captured %u bytes (wire %u)\n", pkt->captured_len, pkt->wire_len);
+    printf("ts=%llu cap=%u wire=%u\n",
+           (unsigned long long)pkt->timestamp_us,
+           pkt->captured_len, pkt->wire_len);
     if (g_writer) {
-        bedrock_writer_write(g_writer, pkt, err, sizeof(err));
+        if (bedrock_writer_write(g_writer, pkt, err, sizeof(err)) != BEDROCK_OK) {
+            fprintf(stderr, "write error: %s\n", err);
+        }
     }
 }
 
@@ -144,15 +307,19 @@ int main(void) {
     char err[BEDROCK_ERRBUF_SIZE];
     signal(SIGINT, on_sigint);
 
-    if (bedrock_open("mon0", NULL, &g_sess, err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "bedrock_open: %s\n", err);
+    bedrock_status_t st = bedrock_open("mon0", NULL, &g_sess, err, sizeof(err));
+    if (st != BEDROCK_OK) {
+        fprintf(stderr, "bedrock_open [%s]: %s\n", bedrock_strerror(st), err);
         return 1;
     }
 
-    printf("Opened mon0 with DLT=%s\n", bedrock_session_datalink_name(g_sess));
+    printf("Opened %s (DLT=%s)\n",
+           bedrock_session_iface(g_sess),
+           bedrock_session_datalink_name(g_sess));
 
-    if (bedrock_set_filter(g_sess, "wlan type mgt subtype beacon", err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "bedrock_set_filter: %s\n", err);
+    st = bedrock_set_filter(g_sess, "wlan type mgt subtype beacon", err, sizeof(err));
+    if (st != BEDROCK_OK) {
+        fprintf(stderr, "bedrock_set_filter [%s]: %s\n", bedrock_strerror(st), err);
         bedrock_close(g_sess);
         return 1;
     }
@@ -169,7 +336,79 @@ int main(void) {
 }
 ```
 
-### Example 2: Synchronous Offline `.pcap` Replay with `bedrock_next_packet()`
+### Recipe 2: Multi-Threaded Capture with Live BPF Hot-Swap
+
+A control thread dynamically updates the BPF filter while a worker thread runs `bedrock_capture()`, then stops it cleanly:
+
+```c
+#include "bedrock.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <unistd.h>
+
+typedef struct {
+    bedrock_session_t *sess;
+    pthread_mutex_t lock;
+    uint64_t seen;
+} capture_worker_t;
+
+static void on_live_pkt(const bedrock_packet_t *pkt, void *ud) {
+    capture_worker_t *w = (capture_worker_t *)ud;
+    pthread_mutex_lock(&w->lock);
+    w->seen++;
+    uint64_t n = w->seen;
+    pthread_mutex_unlock(&w->lock);
+
+    if ((n % 25) == 0) {
+        printf("[worker] %llu packets (last=%u B)\n",
+               (unsigned long long)n, pkt->captured_len);
+    }
+}
+
+static void *capture_thread(void *arg) {
+    capture_worker_t *w = (capture_worker_t *)arg;
+    char err[BEDROCK_ERRBUF_SIZE];
+    bedrock_status_t st = bedrock_capture(w->sess, 0, on_live_pkt, w, err, sizeof(err));
+    if (st != BEDROCK_OK) {
+        fprintf(stderr, "capture ended [%s]: %s\n", bedrock_strerror(st), err);
+    }
+    return NULL;
+}
+
+int main(void) {
+    char err[BEDROCK_ERRBUF_SIZE];
+    bedrock_session_t *sess = NULL;
+
+    if (bedrock_open("eth0", NULL, &sess, err, sizeof(err)) != BEDROCK_OK) {
+        fprintf(stderr, "Open failed: %s\n", err);
+        return 1;
+    }
+
+    capture_worker_t worker = { .sess = sess, .seen = 0 };
+    pthread_mutex_init(&worker.lock, NULL);
+
+    pthread_t tid;
+    pthread_create(&tid, NULL, capture_thread, &worker);
+
+    sleep(2);
+    if (bedrock_set_filter(sess, "tcp port 443 or udp port 53", err, sizeof(err)) != BEDROCK_OK) {
+        fprintf(stderr, "Filter update failed (previous kept): %s\n", err);
+    } else {
+        printf("Active filter: %s\n", bedrock_session_filter(sess));
+    }
+
+    sleep(3);
+    bedrock_stop(sess);
+    pthread_join(tid, NULL);
+
+    printf("Total captured: %llu packets\n", (unsigned long long)worker.seen);
+    pthread_mutex_destroy(&worker.lock);
+    bedrock_close(sess);
+    return 0;
+}
+```
+
+### Recipe 3: Pull-Mode `bedrock_next()` with Timeout & Offline `.pcap` Replay
 
 ```c
 #include "bedrock.h"
@@ -190,8 +429,19 @@ int main(int argc, char **argv) {
 
     bedrock_packet_t pkt;
     uint64_t count = 0;
-    while (bedrock_next_packet(sess, &pkt, err, sizeof(err)) == 1) {
-        count++;
+    for (;;) {
+        bedrock_status_t st = bedrock_next(sess, &pkt, err, sizeof(err));
+        if (st == BEDROCK_OK) {
+            count++;
+        } else if (st == BEDROCK_TIMEOUT) {
+            continue; /* Only occurs on live interfaces when idle */
+        } else if (st == BEDROCK_EOF) {
+            break;    /* Clean end of .pcap or bedrock_stop() */
+        } else {
+            fprintf(stderr, "bedrock_next error [%s]: %s\n",
+                    bedrock_strerror(st), err);
+            break;
+        }
     }
 
     printf("Replayed %llu packets (DLT=%s)\n",
@@ -201,83 +451,7 @@ int main(int argc, char **argv) {
 }
 ```
 
----
-
-## Equivalent Python, JS & curl Usage via `readwire-http`
-
-When using `readwire-http`, the C server manages `bedrock_session_t`, `bedrock_writer_t`, and `bedrock_send_packet()` for you over HTTP/SSE.
-
-### Python (`drivers/python/nethat_sdk.py`)
-
-```python
-import nethat_sdk as rw
-
-# 1. Discover interfaces (wraps bedrock_list_interfaces)
-print(rw.interfaces())
-
-# 2. Replay an offline .pcap file (wraps bedrock_open_file)
-rw.start_capture(source="/tmp/capture.pcap", mode="file", bpf="tcp")
-print("Status:", rw.status())
-print("Packets:", len(rw.packets(limit=50).get("packets", [])))
-
-# 3. Inject raw hex directly (wraps bedrock_send_packet)
-rw.inject_send(iface="eth0", hex_str="ffffffffffff02cafebabe010800")
-```
-
-### JavaScript (`drivers/capture_driver.js` & `drivers/inject_driver.js`)
-
-```js
-import { createHttpDriver } from './drivers/http.js';
-import { createCaptureDriver } from './drivers/capture_driver.js';
-import { createInjectDriver } from './drivers/inject_driver.js';
-
-const http = createHttpDriver('http://127.0.0.1:8080');
-const capture = createCaptureDriver(http);
-const inject = createInjectDriver(http);
-
-const ifaces = await capture.listInterfaces();
-console.log('Host interfaces:', ifaces.interfaces);
-
-await capture.start({ mode: 'file', source: '/tmp/capture.pcap', filter: '' });
-const page = await capture.getPacketsPage(0, 50);
-console.log('First 50 packets from disk:', page);
-
-await inject.sendOnce({ iface: 'eth0', hex: 'ffffffffffff02cafebabe010800' });
-```
-
-### curl
-
-```bash
-# List host interfaces
-curl -s http://127.0.0.1:8080/api/interfaces | jq .
-
-# Validate a BPF filter without starting a capture
-curl -s -X POST http://127.0.0.1:8080/api/filter/validate \
-  -H "Content-Type: application/json" \
-  -d '{"filter":"wlan type mgt subtype beacon"}' | jq .
-
-# Fetch paged packets from Bedrock's disk .pcap writer
-curl -s "http://127.0.0.1:8080/api/packets/page?offset=0&limit=50" | jq .
-```
-
----
-
-## 7. `bedrock_config_t` & Default Session Settings
-
-When calling `bedrock_open(iface, &cfg, &sess, err, errsz)`, you can pass `NULL` for `&cfg` to use Bedrock's built-in defaults, or supply a `bedrock_config_t` struct to tune capture behavior:
-
-| Option | Default (`cfg == NULL`) | When to Customize |
-| :--- | :--- | :--- |
-| **Promiscuous Mode** | Enabled (`1`) | Disable (`0`) if you only want frames addressed to the NIC's own MAC. |
-| **Snapshot Length (`snaplen`)** | Full-frame (`65535` B) | Lower to `128`–`256` B if you only need L2–L4 headers at multi-gigabit rates. |
-| **Read Timeout (`timeout_ms`)** | Interactive (`10`–`50` ms) | Lower for ultra-low-latency `bedrock_next_packet()` polling; raise to reduce CPU wakeups. |
-| **Immediate Mode** | Enabled | Ensures packets are delivered immediately instead of buffered by the kernel until a batch fills. |
-
----
-
-## 8. Complete C Example: Raw Frame Injection on `mon0` or `eth0`
-
-The example below opens a live session, constructs a minimal 60-byte Ethernet II experimental frame (`ethertype 0x88b5`), transmits it via `bedrock_send_packet()`, and closes cleanly:
+### Recipe 4: Custom `bedrock_config_t` + Raw Frame Injection with `bedrock_send()`
 
 ```c
 #include "bedrock.h"
@@ -288,35 +462,35 @@ The example below opens a live session, constructs a minimal 60-byte Ethernet II
 int main(int argc, char **argv) {
     const char *iface = (argc >= 2) ? argv[1] : "veth0";
     char err[BEDROCK_ERRBUF_SIZE];
-    bedrock_session_t *sess = NULL;
 
-    if (bedrock_open(iface, NULL, &sess, err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "bedrock_open(%s) failed: %s\n", iface, err);
+    bedrock_config_t cfg = bedrock_config_default();
+    cfg.promiscuous = 0;
+    cfg.timeout_ms = 250;
+
+    bedrock_session_t *sess = NULL;
+    if (bedrock_open(iface, &cfg, &sess, err, sizeof(err)) != BEDROCK_OK) {
+        fprintf(stderr, "bedrock_open(%s): %s\n", iface, err);
         return 1;
     }
 
     uint8_t frame[60];
     memset(frame, 0, sizeof(frame));
-
-    /* Destination MAC: ff:ff:ff:ff:ff:ff (broadcast) */
     memset(frame + 0, 0xff, 6);
-    /* Source MAC: 02:ca:fe:ba:be:01 (locally administered) */
     frame[6] = 0x02; frame[7] = 0xca; frame[8] = 0xfe;
     frame[9] = 0xba; frame[10] = 0xbe; frame[11] = 0x01;
-    /* EtherType: 0x88b5 (IEEE Local Experimental) */
     frame[12] = 0x88; frame[13] = 0xb5;
-    /* Payload */
     memcpy(frame + 14, "BEDROCK_TX_OK", 13);
 
-    if (bedrock_send_packet(sess, frame, sizeof(frame), err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "bedrock_send_packet failed: %s\n", err);
+    bedrock_status_t st = bedrock_send(sess, frame, sizeof(frame), err, sizeof(err));
+    if (st != BEDROCK_OK) {
+        fprintf(stderr, "bedrock_send [%s]: %s\n", bedrock_strerror(st), err);
         bedrock_close(sess);
         return 1;
     }
 
-    printf("Successfully transmitted %zu bytes on %s (DLT=%s)\n",
-           sizeof(frame), iface, bedrock_session_datalink_name(sess));
-
+    printf("Sent %zu bytes on %s (DLT=%s)\n",
+           sizeof(frame), bedrock_session_iface(sess),
+           bedrock_session_datalink_name(sess));
     bedrock_close(sess);
     return 0;
 }
@@ -324,130 +498,62 @@ int main(int argc, char **argv) {
 
 ---
 
-## 9. Error Handling & Thread-Safety Rules
+## 11. Equivalent Python, JS & curl Usage via `readwire-http`
 
-- **One Session Per Capture Loop:** Do not call `bedrock_capture()` or `bedrock_next_packet()` on the same `bedrock_session_t *` from two threads simultaneously.
-- **Safe Cross-Thread Operations:** Calling `bedrock_stop(sess)` from a signal handler or another thread while `bedrock_capture()` is running is explicitly supported and thread-safe.
-- **Always Check `err`:** Pass a `char err[BEDROCK_ERRBUF_SIZE]` buffer to every call and log it on any return value other than `BEDROCK_OK` (or `>= 0` for `bedrock_next_packet()`).
-- **Clean Shutdown Order:** Stop `bedrock_capture()`, close any `bedrock_writer_t` with `bedrock_writer_close()`, and finally call `bedrock_close(sess)`.
+When using `readwire-http`, the C server manages `bedrock_session_t`, `bedrock_writer_t`, and `bedrock_send()` over HTTP/SSE.
+
+### Python (`drivers/python/nethat_sdk.py`)
+
+```python
+import nethat_sdk as rw
+
+print(rw.interfaces())
+rw.start_capture(source="/tmp/capture.pcap", mode="file", bpf="tcp")
+print("Status:", rw.status())
+print("Packets:", len(rw.packets(limit=50).get("packets", [])))
+rw.inject_send(iface="veth0", hex_str="ffffffffffff02cafebabe0188b5")
+```
+
+### curl
+
+```bash
+# List host interfaces
+curl -s http://127.0.0.1:8080/api/interfaces | jq .
+
+# Validate a BPF filter without root
+curl -s -X POST http://127.0.0.1:8080/api/filter/validate \
+  -H "Content-Type: application/json" \
+  -d '{"filter":"tcp port 443"}' | jq .
+
+# Fetch paged packets from Bedrock's disk .pcap writer
+curl -s "http://127.0.0.1:8080/api/packets/page?offset=0&limit=50" | jq .
+```
 
 ---
 
-## 10. Quick Reference: All `bedrock.h` Functions
+## 12. Quick Reference: All `bedrock.h` Functions
 
 | Function | Category | Purpose |
 | :--- | :--- | :--- |
+| `bedrock_strerror(status)` | Error | Returns static label for a `bedrock_status_t` code. |
 | `bedrock_list_interfaces(&list, err, errsz)` | Discovery | Enumerates host interfaces, addresses, and flags. |
-| `bedrock_free_interfaces(list)` | Discovery | Frees the list returned by `bedrock_list_interfaces()`. |
-| `bedrock_open(iface, &cfg, &sess, err, errsz)` | Session | Opens a live capture/TX session (`cfg == NULL` for defaults). |
+| `bedrock_free_interfaces(&list)` | Discovery | Frees `bedrock_iface_list_t` contents. |
+| `bedrock_config_default()` | Config | Returns default `bedrock_config_t` (`65535`, `1`, `1000`). |
+| `bedrock_open(iface, cfg, &sess, err, errsz)` | Session | Opens a live capture/TX session (`cfg == NULL` for defaults). |
 | `bedrock_open_file(path, &sess, err, errsz)` | Session | Opens an offline `.pcap` file for replay. |
 | `bedrock_close(sess)` | Session | Closes the session and releases all resources. |
-| `bedrock_session_datalink_name(sess)` | Session | Returns `"EN10MB"`, `"IEEE802_11_RADIO"`, `"LINUX_SLL"`, etc. |
-| `bedrock_set_filter(sess, expr, err, errsz)` | BPF | Compiles & applies BPF against the session's real DLT (atomic rollback). |
+| `bedrock_session_iface(sess)` | Inspection | Returns interface name or file path. |
+| `bedrock_session_datalink_name(sess)` | Inspection | Returns `"EN10MB"`, `"IEEE802_11_RADIO"`, `"LINUX_SLL"`, etc. |
+| `bedrock_session_filter(sess)` | Inspection | Returns active BPF filter string or `NULL`. |
+| `bedrock_set_filter(sess, expr, err, errsz)` | BPF | Compiles & applies BPF against real DLT (atomic rollback). |
 | `bedrock_validate_filter(expr, err, errsz)` | BPF | Root-free BPF syntax check (`DLT_EN10MB`). |
-| `bedrock_capture(sess, max_pkts, cb, user, err, errsz)` | Capture | Runs callback loop (`0` = until EOF or `bedrock_stop()`). |
-| `bedrock_next_packet(sess, &pkt, err, errsz)` | Capture | Synchronously pulls one packet (`1` = packet, `0` = EOF/timeout). |
-| `bedrock_stop(sess)` | Capture | Thread-safe / signal-safe break out of `bedrock_capture()`. |
-| `bedrock_send_packet(sess, data, len, err, errsz)` | TX | Injects raw bytes onto an open live session. |
-| `bedrock_writer_open(sess, path, &w, err, errsz)` | Recording | Opens a `.pcap` writer matching `sess`'s DLT. |
+| `bedrock_capture(sess, max, cb, ud, err, errsz)` | Capture | Blocking callback loop (`<= 0` = until EOF or `bedrock_stop()`). |
+| `bedrock_next(sess, &pkt, err, errsz)` | Capture | Pulls one packet (`BEDROCK_OK`, `BEDROCK_TIMEOUT`, `BEDROCK_EOF`). |
+| `bedrock_stop(sess)` | Capture | Thread-safe / signal-safe break out of `bedrock_capture()` / `bedrock_next()`. |
+| `bedrock_writer_open(sess, path, &w, err, errsz)` | Recording | Opens a `.pcap` writer matching `sess`'s DLT & snaplen. |
 | `bedrock_writer_write(w, &pkt, err, errsz)` | Recording | Appends one `bedrock_packet_t` to the `.pcap` file. |
 | `bedrock_writer_close(w)` | Recording | Flushes and closes the `.pcap` writer. |
-
----
-
-## 11. End-to-End Pattern: Multi-Threaded Capture with Live BPF Swap
-
-In real applications (such as `readwire-http` or a CLI monitor), one thread runs `bedrock_capture()` while a control thread updates the BPF filter or triggers `bedrock_stop()`. Because `bedrock_set_filter()` rolls back atomically on invalid syntax, you can safely accept user-supplied filter expressions without tearing down the live session:
-
-```c
-#include "bedrock.h"
-#include <pthread.h>
-#include <stdio.h>
-#include <unistd.h>
-
-typedef struct {
-    bedrock_session_t *sess;
-    uint64_t seen;
-} capture_worker_t;
-
-static void on_live_pkt(const bedrock_packet_t *pkt, void *ud) {
-    capture_worker_t *w = (capture_worker_t *)ud;
-    w->seen++;
-    if ((w->seen % 25) == 0) {
-        printf("[worker] %llu packets captured (last=%u B)\n",
-               (unsigned long long)w->seen, pkt->captured_len);
-    }
-}
-
-static void *capture_thread(void *arg) {
-    capture_worker_t *w = (capture_worker_t *)arg;
-    char err[BEDROCK_ERRBUF_SIZE];
-    if (bedrock_capture(w->sess, 0, on_live_pkt, w, err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "bedrock_capture ended: %s\n", err);
-    }
-    return NULL;
-}
-
-int main(void) {
-    char err[BEDROCK_ERRBUF_SIZE];
-    bedrock_session_t *sess = NULL;
-
-    if (bedrock_open("eth0", NULL, &sess, err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "Open failed: %s\n", err);
-        return 1;
-    }
-
-    capture_worker_t worker = { .sess = sess, .seen = 0 };
-    pthread_t tid;
-    pthread_create(&tid, NULL, capture_thread, &worker);
-
-    sleep(2);
-    /* Dynamically narrow the filter while capture is running */
-    if (bedrock_set_filter(sess, "tcp port 443 or udp port 53", err, sizeof(err)) != BEDROCK_OK) {
-        fprintf(stderr, "Filter update failed (previous filter kept): %s\n", err);
-    }
-
-    sleep(3);
-    bedrock_stop(sess);
-    pthread_join(tid, NULL);
-
-    printf("Total captured: %llu packets\n", (unsigned long long)worker.seen);
-    bedrock_close(sess);
-    return 0;
-}
-```
-
----
-
-## 12. Python Error-Handling & Validation Pattern (`nethat_sdk.py`)
-
-When automating Bedrock through `readwire-http` in Python, always catch `urllib.error.HTTPError` and `urllib.error.URLError` so invalid BPF expressions or missing interfaces produce clean diagnostics instead of unhandled tracebacks:
-
-```python
-import json
-import urllib.error
-import nethat_sdk as rw
-
-def safe_start_capture(source: str, bpf: str = "") -> bool:
-    try:
-        res = rw.start_capture(source=source, mode="live", bpf=bpf)
-        print("Capture started:", res)
-        return True
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        try:
-            err_msg = json.loads(body).get("error", body)
-        except json.JSONDecodeError:
-            err_msg = body
-        print(f"HTTP {exc.code} error starting capture on {source}: {err_msg}")
-        return False
-    except urllib.error.URLError as exc:
-        print(f"Cannot reach readwire-http server: {exc.reason}")
-        return False
-
-if __name__ == "__main__":
-    safe_start_capture("mon0", "wlan type mgt subtype beacon")
-```
+| `bedrock_send(sess, data, len, err, errsz)` | TX | Injects raw bytes onto an open live session. |
 
 ---
 
@@ -455,8 +561,9 @@ if __name__ == "__main__":
 
 | Symptom | Likely Cause | Recommended Action |
 | :--- | :--- | :--- |
-| `bedrock_open()` fails with `Operation not permitted` | Process lacks `CAP_NET_RAW` / `CAP_NET_ADMIN`. | Grant capabilities (`setcap`) or run with `sudo`. |
-| `bedrock_open_file()` fails on a valid-looking file | File is `.pcapng` with incompatible options or truncated header. | Convert or re-save as standard `.pcap` using `bedrock_writer_*`. |
-| `bedrock_set_filter()` rejects a valid `wlan` filter | Session was opened on `EN10MB` instead of `IEEE802_11_RADIO`. | Check `bedrock_session_datalink_name(sess)` before applying 802.11 BPF rules. |
-| `bedrock_next_packet()` returns `0` repeatedly | Live interface is idle or read timeout expired with no traffic. | Verify interface is `UP`, or loop while checking your own stop flag. |
-| `bedrock_send_packet()` fails with `Message too long` | Frame exceeds interface MTU (for example, `> 1514` B on standard Ethernet). | Keep Ethernet frames within MTU or enable jumbo frames if supported. |
+| `bedrock_open()` returns `BEDROCK_ERR_PERMISSION` | Process lacks `CAP_NET_RAW` / `CAP_NET_ADMIN`. | Grant capabilities (`setcap`) or run with `sudo`. |
+| `bedrock_open()` returns `BEDROCK_ERR_NOT_FOUND` | Interface name does not exist. | Run `bedrock_list_interfaces()` to verify exact interface names. |
+| `bedrock_set_filter()` returns `BEDROCK_ERR_FILTER` on `wlan ...` | Session was opened on `EN10MB` instead of `IEEE802_11_RADIO`. | Check `bedrock_session_datalink_name(sess)` before applying 802.11 BPF rules. |
+| `bedrock_next()` returns `BEDROCK_TIMEOUT` repeatedly | Live interface is idle or `timeout_ms` expired with no traffic. | Verify interface is `UP`, or loop while checking your own stop flag. |
+| `bedrock_send()` returns `BEDROCK_ERR_INVALID_ARG` on file session | Attempted TX on a `bedrock_open_file()` handle. | Open a live interface with `bedrock_open()` for `bedrock_send()`. |
+| `bedrock_send()` returns `BEDROCK_ERR_PCAP` (`Message too long`) | Frame exceeds interface MTU (e.g., `> 1514` B on standard Ethernet). | Keep frames within MTU or enable jumbo frames if supported. |

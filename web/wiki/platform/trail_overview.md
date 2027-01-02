@@ -29,21 +29,29 @@ Trail eliminates that friction with a **two-layer architecture** that handles bo
 
 `bedcode.h` is intentionally lean and allocation-free. You hand it a raw byte buffer, its length, and a link-layer identifier (`bedcode_link_t`), and it populates a stack-allocated `bedcode_packet_t` containing:
 
-- **Source & Destination Addresses (`src_addr`, `dst_addr`):** Normalized MAC or IP strings ready for display or conversation matching.
-- **Protocol Name (`protocol`):** Uppercase protocol tag (e.g., `TCP`, `DNS`, `802.11`, `EAPOL`, `ARP`).
-- **One-Line Summary (`summary`):** Concise human-readable summary for packet tables.
-- **Core Fields (`fields[]`):** Key decoded header fields without heap allocations.
+- **Source & Destination Addresses (`src_addr`, `dst_addr`):** Normalized MAC or IP strings (`BEDCODE_ADDR_LEN` = 46 bytes, sized for full IPv6 text) ready for display or conversation matching.
+- **Transport Ports (`src_port`, `dst_port`, `has_ports`):** Extracted `uint16_t` ports whenever TCP or UDP is reached.
+- **Protocol Name (`protocol`):** Uppercase protocol tag up to 15 characters (`BEDCODE_PROTO_LEN` = 16, e.g., `TCP`, `DNS`, `802.11`, `EAPOL`, `ARP`).
+- **One-Line Summary (`summary`):** Concise human-readable summary (`BEDCODE_SUMMARY_LEN` = 192) for packet tables.
+- **Byte Accounting (`wire_or_cap_len`, `payload_offset`, `payload_len`, `truncated`):** Exact offsets separating headers from upper-layer payload, plus a truncation flag if any header was cut short.
+- **Core Fields (`fields[]`):** Up to `BEDCODE_MAX_FIELDS` (80) `bedcode_field_t` entries without a single heap allocation. Each entry records `layer` (16 bytes), `key` (32 bytes), `value` (128 bytes), and raw packet span `[offset, offset + length)`.
 
-Supported built-in decoders include **Ethernet II**, **Radiotap**, **IEEE 802.11**, **EAPOL**, **IPv4**, **IPv6**, **TCP**, **UDP**, **ICMP**, **DNS**, **DHCP**, **HTTP**, and **TLS**.
+Supported built-in decoder subsystems in `trail/src/` include:
+
+- **Link & Framing (`l2/`):** Ethernet II (`EN10MB`), 802.1Q VLAN, Linux Cooked Capture (`LINUX_SLL`), ARP, and Raw IP (`RAW` / `RAWIP`).
+- **Wireless (`wifi/` & `eapol/`):** Radiotap (`IEEE802_11_RADIO`), IEEE 802.11 management/control/data frames, Information Elements (IEs) including SSID, security suites, and channel, plus 802.1X EAPOL and EAP.
+- **Network (`l3/`):** IPv4 and IPv6 with protocol dispatch.
+- **Transport & Control (`l4/`):** TCP, UDP, ICMP, ICMPv6, and IGMP.
+- **Application (`l7/`):** DNS, DHCP, NTP, HTTP, SSH, generic text services, and TLS.
 
 ### Layer 2: Declarative `.trs` Engine (`bedins.h`)
 
 `bedins.h` parses human-readable `.trs` files at runtime into an indexed abstract syntax tree (`bedins_engine_t`). Each `.trs` file in `trs_lib/` can define one or more `protocol <Name>` blocks with:
 
-- **Dispatch Rules (`when`):** Match on link type (`EN10MB`, `IEEE802_11_RADIO`), `ethertype`, `ip_proto`, `port`, `wifi_fc`, raw `bytes[off, len]`, or `ascii[off, len]`.
-- **Deep Field Trees:** Nested `group` blocks, bitfield extraction (`bits(var, shift, width)`), computed expressions (`expr(...)`), conditional branches (`if` / `else`), and TLV loops (`while avail >= 2`).
+- **Dispatch Rules (`when`):** Match on link type (`link == "EN10MB"`, `link == "IEEE802_11_RADIO"`), `ethertype`, `ip_proto`, `port`, `wifi_fc`, raw `bytes[off, len]`, or `ascii[off, len]`.
+- **Deep Field Trees:** Nested `group` blocks, bitfield extraction (`bits(var, shift, width)`), computed expressions (`expr(...)`), conditional branches (`if` / `else`), and bounded loops (`while avail >= 2`).
 - **Layman Explanations:** Built-in `short`, `long`, `hint`, `enum`, and `flags` annotations so anyone—from a first-year student to a kernel engineer—can understand what every bit means.
-- **Interactive `builder { ... }` Forms:** Automatically generates UI forms and powers `bedins_build_packet()` for **zero-hex packet synthesis**.
+- **Interactive `builder { ... }` Forms:** Automatically generates UI forms via `bedins_schema_json()` and powers `bedins_build_packet()` for **zero-hex packet synthesis**.
 - **Paired Reply `action` Shortcuts:** Context-menu actions such as `Send Probe Response`, `Send Deauth`, `Send ARP Reply`, or `Send TCP RST` that pre-fill a reply frame with peer addresses swapped.
 
 ---
@@ -62,6 +70,8 @@ Every `.trs` protocol declares a numeric `id` (also referred to as `bedcode_id` 
 | `7000–7199` | Layer 7 (Applications) | `7000` DNS, `7010` HTTP, `7020` TLS, `7030` SSH, `7060` DHCP, `7080` mDNS, `7090` SSDP |
 | `9000+` | Custom & Over-the-Air Lab | `9001` `CustomMeshBeacon` (`examples/custom_ota.trs`) |
 
+> **Tip:** Always assign custom or experimental protocols IDs in the `9000+` range. If a custom `.trs` file reuses an existing ID such as `5010`, `bi_find_proto_by_id()` will return the first loaded match during schema lookup and packet synthesis.
+
 ---
 
 ## How Trail Connects to Bedrock & `readwire-http`
@@ -71,11 +81,51 @@ Trail never opens a network socket or reads a `.pcap` file directly. Instead:
 1. **In pure C applications**, you use `drivers/c/nethat_bridge.{h,c}` (or call `bedcode.h`, `bedins.h`, and `bedrock.h` directly) to pass `bedrock_packet_t` buffers into `nethat_bridge_decode()`, and to pass synthesized `bedins_build_packet()` buffers into `bedrock_send()`.
 2. **In `readwire-http`**, the embedded C11 server loads `trs_lib/` into a `bedins_engine_t` at startup, decodes every captured packet, and exposes `.trs` schemas, rule reloading, packet synthesis, and live injection over REST and SSE.
 
-```
+```text
 [NIC / .pcap] ---> Bedrock (raw bytes) ---> Trail bedcode.h (fast summary)
                                        \-> Trail bedins.h  (deep .trs tree + JSON)
 [UI / SDK / C] --> Trail bedins_build_packet() --> Bedrock bedrock_send() --> [Wire / Air]
 ```
+
+### Data Flow Across Capture, Inspection, and Synthesis
+
+To see how the pieces fit together in practice, consider the three core lifecycle paths in a Trail-powered application:
+
+1. **Live Capture Hot Path:** Bedrock delivers `(data, len, link_name)` from a live interface or `.pcap` file. The caller maps `link_name` to `bedcode_link_t` via `bedcode_link_from_name()` and invokes `bedcode_decode()`. Within microseconds—and without touching the heap—`bedcode_packet_t` yields `src_addr`, `dst_addr`, `src_port`, `dst_port`, `protocol`, and `summary` for table rendering and live analytics.
+2. **Deep Packet Inspection Path:** When a user selects a packet in the UI or requests full dissection over an API, the caller passes the same `(data, len, link_name)` to `bedins_parse_to_json()` (for nested UI trees) or `bedins_parse_packet()` (for stack-allocated C consumption with `bedins_parsed_t`). The `.trs` engine walks its dispatch index, executes matching protocol blocks, tracks exact byte offsets, and records the full matched `bedcode_ids[]` stack (up to `BEDINS_MAX_STACK_IDS` = 12 layers).
+3. **Packet Synthesis Path:** When a user opens the **Inject** panel or triggers a paired reply `action`, the UI fetches `bedins_schema_json(engine, bedcode_id, ...)` to render typed inputs, enum dropdowns, bitfield flags, and `hint` tooltips. Submitting the form calls `bedins_build_packet()`, which encodes each `bedins_kv_t` pair according to the protocol's declared endianness and passes the resulting byte buffer to Bedrock for transmission.
+
+---
+
+## Complete Public API Surface
+
+### `bedcode.h` (Layer 1)
+
+| Symbol | Role | Allocation / Threading Notes |
+| :--- | :--- | :--- |
+| `bedcode_link_from_name(name)` | Converts `"EN10MB"`, `"LINUX_SLL"`, `"RAW"`, `"RAWIP"`, `"IEEE802_11_RADIO"` to `bedcode_link_t`. | Pure string compare; returns `BEDCODE_LINK_UNKNOWN` on `NULL` or unknown name. |
+| `bedcode_decode(data, len, link, out)` | Zero-allocation decoder populating `bedcode_packet_t`. | Zeroes `out`, decodes headers, calls `build_summary()`. Returns `0` or `-1`. |
+| `bedcode_add_field(pkt, layer, key, fmt, ...)` | Appends a derived/synthetic field (`offset=0, length=0`). | Fails with `-1` if `pkt->field_count >= BEDCODE_MAX_FIELDS` (80). |
+| `bedcode_add_field_at(pkt, layer, key, off, len, fmt, ...)` | Appends a field with exact `[offset, offset+length)` span. | Clamps `offset` and `length` to `uint16_t` max (`65535`). |
+| `bedcode_find_field(pkt, layer, key)` | Linear search over `pkt->fields[]`. | Pass `layer = NULL` to match `key` across all layers. |
+
+### `bedins.h` (Layer 2)
+
+| Symbol | Role | Ownership / Notes |
+| :--- | :--- | :--- |
+| `bedins_create()` / `bedins_destroy(eng)` | Allocates/frees an empty `bedins_engine_t`. | `bedins_create()` enables remote `fetch` by default (`fetch_enabled = 1`). |
+| `bedins_set_base_dir(eng, dir)` | Sets download target directory for `fetch`/`download` directives. | Strips trailing slashes automatically (except `"/"`). |
+| `bedins_set_fetch_enabled(eng, enabled)` | Enables (`1`) or disables (`0`) remote `.trs` fetching. | Useful in air-gapped or strict offline environments. |
+| `bedins_fetched_count(eng)` | Returns count of remote `.trs` files downloaded in session. | Read-only diagnostic counter. |
+| `bedins_add_file(eng, path, err, sz)` | Parses one `.trs` file, indexes its `when` rules, runs `fetch` directives. | Returns `0` on success, `-1` with message in `errbuf`. |
+| `bedins_add_dir(eng, dir, err, sz)` | Recursively loads all `*.trs` files under `dir` (max depth 8). | Returns number of files loaded (`>= 0`) or `-1` on error. |
+| `bedins_index_count(eng)` / `bedins_file_count(eng)` | Reports total dispatch index entries vs distinct `.trs` files. | One file with 3 `protocol` blocks yields 3+ index entries. |
+| `bedins_index_entry_info(...)` / `bedins_index_entry_id(...)` | Inspects an index entry's condition string, protocol name, file path, and `bedcode_id`. | Bounds-checked; returns `-1` or `0` if `idx` is out of range. |
+| `bedins_parse_packet(eng, data, len, link, out)` | Parses packet into stack-friendly `bedins_parsed_t`. | Populates `bedcode_id`, `bedcode_ids[]`, `protocol`, `summary`, and flattened `fields[]`. |
+| `bedins_parse_to_json(eng, data, len, link, out_json, err, sz)` | Parses packet into nested hierarchical JSON tree. | Caller must `free(*out_json)`. |
+| `bedins_list_schemas_json(eng, out_json, err, sz)` | Lists all loaded protocols with non-zero `bedcode_id`. | Caller must `free(*out_json)`. |
+| `bedins_schema_json(eng, id, out_json, err, sz)` | Exports full field metadata, enums, flags, and `actions` for `id`. | Caller must `free(*out_json)`. |
+| `bedins_build_packet(eng, id, kvs, n, out_bytes, out_len, err, sz)` | Synthesizes wire bytes from `bedins_kv_t` array. | Supports `_prefix_hex` and `_payload_hex`. Caller must `free(*out_bytes)`. |
 
 ---
 
@@ -92,8 +142,9 @@ void handle_packet(const bedins_engine_t *eng, const char *dlt, const bedrock_pa
     bedins_parsed_t parsed;
 
     if (nethat_bridge_decode(eng, dlt, raw, &summary, &parsed) == 0) {
-        printf("[%s] %s -> %s | %s\n",
-               summary.protocol, summary.src_addr, summary.dst_addr, summary.summary);
+        printf("[%s] %s -> %s | %s (stack depth=%zu, top_id=%u)\n",
+               summary.protocol, summary.src_addr, summary.dst_addr, summary.summary,
+               parsed.bedcode_id_count, parsed.bedcode_id);
     }
 }
 ```
@@ -168,26 +219,33 @@ curl -s -X POST http://127.0.0.1:8080/api/inject/build \
 
 ---
 
-## Troubleshooting & Common Questions
-
-- **Why does `bedcode_decode()` show a packet as `802.11`, while `.trs` shows `CustomMeshBeacon`?**
-  `bedcode.h` only decodes standard built-in protocols. Your custom `.trs` rules run in `bedins.h` on top of the raw bytes and match on `when bytes[0, 4] == ...` or `when ethertype == ...`.
-- **Do I need to restart `readwire-http` after editing a `.trs` file?**
-  No. Click **Reload Rules** in the **Rules** tab (`Alt+6`), or `POST /api/bedins/load` with the file or directory path, and the dispatch index updates immediately.
-- **Can I use Trail in a standalone C binary without `readwire-http`?**
-  Yes. Link your C11 program against `-lbedcode` only. You do not need `libpcap`, `libbedrock`, or Python.
-
----
-
 ## Deep Dive: How `bedcode.h` and `bedins.h` Work Together
 
 Understanding the division of labor between Trail's two headers helps you write faster, cleaner tools:
 
-1. **Stage 1 (`bedcode_decode`):** Runs in microseconds with zero heap allocations (`malloc`/`free` are never called). It inspects the link layer (`BEDCODE_LINK_ETHERNET`, `BEDCODE_LINK_RADIOTAP`, or `BEDCODE_LINK_LINUX_SLL`), peels off outer headers (Radiotap -> 802.11 -> LLC/SNAP -> IPv4/IPv6 -> TCP/UDP -> L7), and fills `bedcode_packet_t`.
+1. **Stage 1 (`bedcode_decode`):** Runs in microseconds with zero heap allocations (`malloc`/`free` are never called). It inspects the link layer (`BEDCODE_LINK_ETHERNET`, `BEDCODE_LINK_RADIOTAP`, `BEDCODE_LINK_LINUX_SLL`, or `BEDCODE_LINK_RAW`), peels off outer headers (Radiotap → 802.11 → LLC/SNAP → IPv4/IPv6 → TCP/UDP → L7), and fills `bedcode_packet_t`.
    - `readwire-http` uses Stage 1 to populate the Capture table columns (`Src`, `Dst`, `Protocol`, `Summary`) and update live Analytics (`protocols[]`, `talkers[]`, `ports[]`) even at high packet rates.
-2. **Stage 2 (`bedins_parse_packet` / `bedins_parse_to_json`):** Runs the `.trs` bytecode/AST engine against the same raw packet buffer.
-   - `bedins` evaluates `when` dispatch predicates in order of specificity.
-   - When a protocol matches, `bedins` emits every `field`, `group`, `bits()`, `expr()`, `enum`, and `flags` node, complete with byte offsets (`offset`, `len`) so the UI can highlight the exact bytes in the Hex/Bin/ASCII dump when you hover a field.
+2. **Stage 2 (`bedins_parse_packet` / `bedins_parse_to_json`):** Runs the `.trs` AST engine against the same raw packet buffer.
+   - `bedins` starts by looking up `link` (e.g., `"EN10MB"`, `"IEEE802_11_RADIO"`) in its pre-built dispatch index (`bi_index_lookup()`), or falling back to magic-byte rules (`bi_index_lookup_bytes()`) when no link rule matches.
+   - As each protocol block executes, `next <key> <expr>` statements chain into inner protocols (such as Ethernet → IPv4 → TCP → HTTP), building a nested `bi_rt_node_t` tree where every field carries its exact `[offset, length)` byte span.
+   - The UI uses those byte spans to highlight the exact bytes in the Hex/Bin/ASCII dump when you hover over any decoded field.
+
+### Concrete Dual-Stage Example: Ethernet II + IPv4 + TCP SYN
+
+Suppose Bedrock hands Trail a 54-byte Ethernet II frame carrying a TCP SYN from `192.168.1.50:54321` to `93.184.216.34:443`:
+
+- **Stage 1 (`bedcode_decode` with `BEDCODE_LINK_ETHERNET`):**
+  - `out.protocol` becomes `"TCP"` (the highest decoded layer).
+  - `out.src_addr` = `"192.168.1.50"`, `out.dst_addr` = `"93.184.216.34"`.
+  - `out.has_ports` = `1`, `out.src_port` = `54321`, `out.dst_port` = `443`.
+  - `out.payload_offset` = `54`, `out.payload_len` = `0`.
+  - `build_summary()` notices `out->has_ports != 0` and finds the `"TCP"` / `"Flags"` field (`"SYN"`), producing:
+    `"192.168.1.50:54321 -> 93.184.216.34:443 [SYN] len=0"`.
+- **Stage 2 (`bedins_parse_to_json` with `"EN10MB"`):**
+  - `run_root_parse()` sets runtime variable `link = "EN10MB"` and dispatches to `Ethernet II` (`id 1000`).
+  - Ethernet II reads `dst_mac` (6 bytes at offset 0), `src_mac` (6 bytes at offset 6), `ethertype` (2 bytes at offset 12, value `0x0800`), then executes `next ethertype ethertype`.
+  - `bi_index_lookup()` matches `ethertype == 0x0800` → `IPv4` (`id 2000`), which decodes 20 bytes and executes `next ip_proto protocol` (`6` → `TCP`, `id 3000`).
+  - The resulting JSON contains `bedcode_id: 3000`, `bedcode_ids: [1000, 2000, 3000]`, and three nested `nodes[]` with exact offsets `[0..14]`, `[14..34]`, and `[34..54]`.
 
 ### Built-In C Decoder Coverage (`bedcode.h`)
 
@@ -240,9 +298,9 @@ cc -std=c11 -O2 \
 
 | Question | Use `bedcode.h` | Use `bedins.h` |
 | :--- | :--- | :--- |
-| **Do I need zero heap allocations?** | Yes (`bedcode_packet_t` lives on the stack). | No (JSON and `bedins_build_packet` allocate buffers). |
+| **Do I need zero heap allocations?** | Yes (`bedcode_packet_t` lives on the stack). | No (JSON, AST trees, and `bedins_build_packet` allocate buffers). |
 | **Do I want to add a custom protocol without recompiling?** | No (built-in protocols only). | Yes (edit `.trs` files in `trs_lib/` and reload). |
-| **Do I need exact byte offsets for UI highlighting?** | No (summary + flat fields only). | Yes (every field carries byte offset and length). |
+| **Do I need exact byte offsets for UI highlighting?** | Partial (`bedcode_field_t` tracks `uint16_t` spans up to 80 fields). | Yes (full hierarchical `nodes[]` tree with nested groups and bitfields). |
 | **Do I need to synthesize packets from form fields?** | No (decoder only). | Yes (`bedins_build_packet()` + `builder { ... }`). |
 | **Do I need paired reply shortcuts (`action`)?** | No. | Yes (`action "..." target <id> swap ...`). |
 
@@ -253,7 +311,7 @@ cc -std=c11 -O2 \
 ### Why `.trs` Instead of Lua or Shared-Object Plugins?
 
 1. **Same Definition for Decode + Build:** A Lua dissector only *reads* packets. Writing a `.trs` file with a `builder { ... }` block gives you both a dissector and an interactive packet generator—plus `flags` checkboxes, `enum` dropdowns, `hint` tooltips, and `action` reply shortcuts—from a single 30-line text file.
-2. **Safety & Predictability:** `.trs` is declarative and bounded by packet length (`avail`). There are no arbitrary loops, no pointer arithmetic, and no GC pauses.
+2. **Safety & Predictability:** `.trs` is declarative and bounded by packet length (`avail`). `while` loops are capped at 64 iterations and automatically break if `ctx->offset` stops advancing, and recursive protocol chaining (`next`) is capped at `BI_MAX_DEPTH` (8). There is no arbitrary pointer arithmetic and no GC pauses.
 3. **Zero Runtime Dependencies:** Embedding Lua or Python inside a low-level C11 decoder library would break Trail's ability to compile everywhere with just `-lbedcode`.
 
 ### Can I Ship Custom `.trs` Files with My Project?
@@ -262,7 +320,18 @@ Yes! Keep the standard `trs_lib/` directory intact and place your custom protoco
 
 ### What Happens When Two `.trs` Rules Match the Same Packet?
 
-Trail evaluates dispatch rules cleanly and lets the most specific match (such as a custom magic-byte rule on `bytes[0, 4]` or a specific `wifi_fc` / `port`) present its protocol tree alongside outer link/network layers, so you see the full encapsulation stack (for example, **Radiotap → 802.11 → CustomMeshBeacon**) in the inspector.
+Trail evaluates dispatch rules in index order and lets the most specific match (such as a custom magic-byte rule on `bytes[0, 4]` or a specific `wifi_fc` / `port`) present its protocol tree alongside outer link/network layers, so you see the full encapsulation stack (for example, **Radiotap → 802.11 → CustomMeshBeacon**) in the inspector.
+
+---
+
+## Troubleshooting & Common Questions
+
+- **Why does `bedcode_decode()` show a packet as `802.11`, while `.trs` shows `CustomMeshBeacon`?**
+  `bedcode.h` only decodes standard built-in protocols. Your custom `.trs` rules run in `bedins.h` on top of the raw bytes and match on `when bytes[0, 4] == ...` or `when ethertype == ...`.
+- **Do I need to restart `readwire-http` after editing a `.trs` file?**
+  No. Click **Reload Rules** in the **Rules** tab (`Alt+6`), or `POST /api/bedins/load` with the file or directory path, and the dispatch index updates immediately.
+- **Can I use Trail in a standalone C binary without `readwire-http`?**
+  Yes. Link your C11 program against `-lbedcode` only. You do not need `libpcap`, `libbedrock`, or Python.
 
 ---
 
@@ -271,8 +340,17 @@ Trail evaluates dispatch rules cleanly and lets the most specific match (such as
 Trail is engineered to run comfortably on everything from an embedded Raspberry Pi or OpenWrt router to a multi-core workstation:
 
 - **Zero-Allocation Hot Path (`bedcode_decode`):** Because `bedcode_packet_t` is a fixed-size struct allocated on the caller's stack, decoding 100,000 packets per second produces zero `malloc`/`free` pressure and zero memory fragmentation.
-- **Indexed Dispatch (`bedins_engine_t`):** Loading `.trs` files happens once at startup (or on explicit `Reload Rules`). During packet inspection, `bedins` checks pre-indexed `when` predicates (`ethertype`, `wifi_fc`, `ip_proto`, `port`, `bytes[off, len]`) rather than re-parsing text files per packet.
+- **Indexed Dispatch (`bedins_engine_t`):** Loading `.trs` files happens once at startup (or on explicit `Reload Rules`). During packet inspection, `bedins` checks pre-indexed `when` predicates (`link`, `ethertype`, `wifi_fc`, `ip_proto`, `port`, `bytes[off, len]`, `ascii[off, len]`) rather than re-parsing text files per packet.
 - **On-Demand JSON Generation:** `bedins_parse_to_json()` is only invoked when a user clicks a packet in the UI or when a script explicitly requests deep field-tree JSON, keeping live capture overhead minimal.
+
+---
+
+## Further Reading
+
+- [Trail Decoder Internals](trail_decoder_internals.md) — Deep dive into `src/core/` (`dispatch.c`, `fields.c`, `format.c`, `link.c`) and the `.trs` AST, dispatch index, and runtime execution engine (`bedins_ast.h`, `index.c`, `exec.c`, `rt_vars.c`, `rt_tree.c`).
+- [Trail Runtime Synthesis & Schemas](trail_runtime_synthesis.md) — How `schema_json.c`, `encode_value.c`, and `build_packet.c` export UI schemas, encode primitive/address/TLV fields, and synthesize encapsulated packets.
+
+---
 
 ## Summary Checklist for New Trail Developers
 

@@ -75,33 +75,48 @@
     {
       "id": "platform",
       "title": "Readwire Platform & APIs",
-      "desc": "Complete guides and API references for Trail (.trs), Bedrock, and readwire-http.",
+      "desc": "Complete guides, internal architectures, and API references for Trail (.trs), Bedrock, and readwire-http.",
       "articles": [],
       "children": [
         {
           "id": "platform-trail",
           "title": "Trail (.trs) Engine & API",
           "articles": [
-            { "id": "trail-overview", "title": "Trail Architecture & Philosophy", "file": "platform/trail_overview.md", "summary": "Zero-libpcap decoding, declarative .trs rules, and packet synthesis." },
-            { "id": "trail-language", "title": "Trail (.trs) Language Reference", "file": "platform/trail_language.md", "summary": "Complete guide to writing .trs protocols, fields, TLVs, builders, and actions." },
+            { "id": "trail-overview", "title": "Trail Architecture & Design Philosophy", "file": "platform/trail_overview.md", "summary": "Zero-libpcap decoding, declarative .trs rules, and dual decode/encode symmetry." },
+            { "id": "trail-decoder-internals", "title": "Trail Decoder Internals (bedcode)", "file": "platform/trail_decoder_internals.md", "summary": "How bedcode_decode() walks link-layer, L2/L3/L4/L7 dispatchers, and field trees." },
+            { "id": "trail-language", "title": "Trail (.trs) Language Specification", "file": "platform/trail_language.md", "summary": "Complete guide to .trs protocols, fields, types, flags, TLVs, expressions, and builders." },
+            { "id": "trail-runtime-synthesis", "title": "Trail Runtime, AST & Packet Synthesis", "file": "platform/trail_runtime_synthesis.md", "summary": "How bedins parses, indexes, executes ASTs, recalculates Radiotap lengths, and builds raw bytes." },
+            { "id": "trail-actions-relations", "title": "Trail Actions, Replies & Frame Mapping", "file": "platform/trail_actions_relations.md", "summary": "Packet-specific actions, reply matching, and frame-control-to-ID routing." },
             { "id": "trail-custom-ota", "title": "Custom Over-the-Air Protocols with Trail", "file": "platform/trail_custom_ota.md", "summary": "Designing private peer-to-peer wireless protocols over monitor mode." },
-            { "id": "trail-api", "title": "Trail C API Reference (bedcode.h & bedins.h)", "file": "platform/trail_api.md", "summary": "Every C function in Trail explained with copy-pasteable examples." }
+            { "id": "trail-api-bedcode", "title": "Trail C API: Decoding (bedcode.h)", "file": "platform/trail_api_bedcode.md", "summary": "Every struct, enum, and function in bedcode.h with copy-pasteable C examples." },
+            { "id": "trail-api-bedins", "title": "Trail C API: Synthesis & Rules (bedins.h)", "file": "platform/trail_api_bedins.md", "summary": "Every struct, enum, and function in bedins.h with copy-pasteable C examples." }
           ]
         },
         {
           "id": "platform-bedrock",
           "title": "Bedrock Capture Engine & API",
           "articles": [
-            { "id": "bedrock-overview", "title": "Bedrock Overview & Zero-Decoder Design", "file": "platform/bedrock_overview.md", "summary": "How Bedrock isolates libpcap capture, BPF filtering, and raw TX." },
-            { "id": "bedrock-api", "title": "Bedrock C API Reference (bedrock.h)", "file": "platform/bedrock_api.md", "summary": "Every C function in Bedrock explained with practical examples." }
+            { "id": "bedrock-overview", "title": "Bedrock Overview & Zero-Decoder Design", "file": "platform/bedrock_overview.md", "summary": "How Bedrock isolates libpcap capture, BPF filtering, and raw TX behind a C11 API." },
+            { "id": "bedrock-sessions", "title": "Bedrock Sessions, Interfaces & Configuration", "file": "platform/bedrock_sessions.md", "summary": "Opening live/offline handles, snaplen, promisc/rfmon modes, and listing interfaces." },
+            { "id": "bedrock-capture-loop", "title": "Bedrock Capture Loops & Packet Lifecycle", "file": "platform/bedrock_capture_loop.md", "summary": "bedrock_next(), bedrock_loop(), breakloop, DLT handling, and memory ownership." },
+            { "id": "bedrock-bpf-filters", "title": "Bedrock BPF Compilation, Validation & Hot-Swap", "file": "platform/bedrock_bpf_filters.md", "summary": "Validating, compiling, and swapping BPF filters without dropping packets." },
+            { "id": "bedrock-tx-injection", "title": "Bedrock Raw TX Injection & Driver Guardrails", "file": "platform/bedrock_tx_injection.md", "summary": "bedrock_send_packet(), mac80211/rtw89 monitor TX, and kernel-panic guardrails." },
+            { "id": "bedrock-pcap-writer", "title": "Bedrock PCAP Writer & Paged Storage", "file": "platform/bedrock_pcap_writer.md", "summary": "Streaming capture-to-disk with bedrock_writer_* and 50-packet UI paging." },
+            { "id": "bedrock-api", "title": "Bedrock Complete C API Reference (bedrock.h)", "file": "platform/bedrock_api.md", "summary": "Consolidated reference of all bedrock.h types, error helpers, and multi-threaded recipes." }
           ]
         },
         {
           "id": "platform-http",
           "title": "readwire-http UI, Server & SDK",
           "articles": [
-            { "id": "readwire-http-ui", "title": "readwire-http Workbench Guide", "file": "platform/readwire_http_ui.md", "summary": "Capture, Paging, MAC Helper, Graph Zoom, Inject, Replies, Bedpy, and Alpine." },
-            { "id": "readwire-http-api", "title": "readwire-http REST, SSE & Python/JS API", "file": "platform/readwire_http_api.md", "summary": "Every HTTP endpoint, SSE stream event, Python SDK method, and JS driver." }
+            { "id": "readwire-http-ui", "title": "readwire-http Workbench & Ribbon UI Guide", "file": "platform/readwire_http_ui.md", "summary": "Microsoft-style ribbon tabs, 50-packet paging, file workflows, and shortcuts." },
+            { "id": "readwire-http-capture-ui", "title": "Live Capture, Filter Presets & Dissection UI", "file": "platform/readwire_http_capture_ui.md", "summary": "Interactive filter presets, .trs tree inspection, unencrypted translation, and Edit & Send." },
+            { "id": "readwire-http-analytics-mac", "title": "Conversations, Traffic Graphs & MAC Directory", "file": "platform/readwire_http_analytics_mac.md", "summary": "Follow Conversation, zoomable/pausable SVG graphs, Activities, and MAC Helper." },
+            { "id": "readwire-http-inject-ui", "title": "Interactive Injector, Actions & Live Replies", "file": "platform/readwire_http_inject_ui.md", "summary": "Hierarchical protocol picker, dynamic .trs forms, packet actions, and reply capture." },
+            { "id": "readwire-http-server-internals", "title": "readwire-http C Server Internals & CLI", "file": "platform/readwire_http_server_internals.md", "summary": "HTTP/SSE server, capture/inject/viface managers, static assets, and CLI flags." },
+            { "id": "readwire-http-bedpy-alpine", "title": "Bedpy Python Sandbox & Alpine Linux Terminal", "file": "platform/readwire_http_bedpy_alpine.md", "summary": "Embedded Python automation, PTY terminal, copy/paste, and Alpine file uploads." },
+            { "id": "readwire-http-rest-sse", "title": "readwire-http REST & SSE API Reference", "file": "platform/readwire_http_rest_sse.md", "summary": "Every HTTP endpoint and SSE stream event with request/response JSON and curl examples." },
+            { "id": "readwire-http-api", "title": "JS Frontend Drivers & Python SDK Reference", "file": "platform/readwire_http_api.md", "summary": "Every method in web/src/drivers/*.js and nethat_sdk.py with working examples." }
           ]
         }
       ]

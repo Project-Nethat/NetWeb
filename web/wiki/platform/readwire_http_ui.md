@@ -1,220 +1,235 @@
 # `readwire-http` Workbench Complete Guide
 
-**`readwire-http`** (`github.com/readwire/readwire-http`) is the desktop-grade Web Workbench, multi-threaded C11 HTTP/SSE server (`libnethat_server.a`), rootless Alpine Linux PTY bridge, and embedded Python 3 hook engine (`libbedpy.a`). Every view in the UI is zero-build vanilla ES modules (`web/src/`) talking exclusively to the server through the modular REST/SSE drivers in `web/src/drivers/`.
+**`readwire-http`** (`github.com/readwire/readwire-http`) is the desktop-grade Web Workbench, multi-threaded C11 HTTP/SSE server (`libnethat_server.a`), rootless Alpine Linux PTY bridge, and embedded Python 3 hook engine (`libbedpy.a`). Every view in the UI is built from zero-build vanilla ES modules under `web/src/`, communicating exclusively with the backend through modular REST and Server-Sent Events (SSE) drivers in `web/src/drivers/`.
 
-> **Design Principle:** You never have to leave the browser to tune a Wi-Fi channel, inspect a `.trs` bitfield, follow a TCP/802.11 conversation, run a Python packet hook, craft a custom OTA frame, or open an Alpine Linux shell.
-
----
-
-## 1. Navigation: Menu Bar, Ribbon & Keyboard Shortcuts
-
-The Workbench follows a familiar desktop **Menu Bar + Contextual Ribbon** layout:
-
-- **Top Menu Bar:** `File`, `Capture`, `Edit`, `View`, `Terminal`, `Tools`, `Wiki`. Clicking a menu switches the Ribbon to grouped actions for that context (for example, `File` surfaces **Open (Host)…**, **Upload (Device)…**, **Save (Host)**, **Save As…**, and **Download `.pcap`**).
-- **9 Workbench Tabs (`Alt+1`–`Alt+9`):**
-
-| Shortcut | Tab | Primary Purpose |
-| :--- | :--- | :--- |
-| `Alt+1` | **Capture** | Live/offline capture, BPF filtering, 50-row paging, `.trs` protocol tree, and byte dump. |
-| `Alt+2` | **Activities** | High-level classified network events (`activity_engine.js`) with quick jump to Capture. |
-| `Alt+3` | **Analytics** | Live packet/byte totals, PPS, protocol breakdown, top talkers, and top ports. |
-| `Alt+4` | **Terminal** | Multi-tab rootless Alpine Linux & Host PTY terminals with file upload and packet sync. |
-| `Alt+5` | **Interfaces** | Manage host NICs (UP/DOWN, Rename, Wi-Fi Channel) and create virtual `monitor` / `dummy` / `veth` interfaces. |
-| `Alt+6` | **Rules** | Browse loaded `.trs` files, inspect the dispatch index, and hot-reload rules from disk. |
-| `Alt+7` | **Bedpy** | Multi-instance persistent Python 3 scripting & live packet-hook REPL. |
-| `Alt+8` | **Inject** | Zero-hex `.trs` packet builder, MAC Helper, Guardrails, Replies panel, and scheduled TX jobs. |
-| `Alt+9` | **Wiki** | Built-in ArchWiki-style searchable encyclopedia for IEEE 802, IP/L4, L7, and Readwire APIs. |
+> **Design Principle:** You never have to leave the browser to tune a Wi-Fi channel, inspect a `.trs` bitfield, follow a TCP or 802.11 conversation, run a Python packet hook, craft a custom OTA frame, or open an Alpine Linux shell.
 
 ---
 
-## 2. Capture Workbench (`Alt+1`) & Lossless Paging
+## 1. Workbench Architecture & Entry Point (`main.js`)
 
-### Source & BPF Toolbar
+Unlike bundler-heavy single-page applications, the Readwire Workbench loads directly as native browser ES modules starting at `web/src/main.js`. There is no Webpack, Vite, or transpilation step: editing a module and refreshing the browser immediately reflects your changes.
 
-- **Source Mode:** Switch between **Live Interface** (`eth0`, `mon0`, etc.) and **`.pcap` File** (server-side path or uploaded from your browser via `File -> Upload (Device)…`).
-- **Filter Presets (`Filter Presets…`):** Opens a categorized picker of common BPF expressions (802.11 Management/Beacons/Probes, EAPOL, ARP, DNS, HTTP, TLS) so you do not have to memorize BPF syntax.
-- **Live BPF Bar:** Press `Enter` or click **Apply** to compile and apply a BPF filter against the active session's real datalink (`EN10MB` vs `IEEE802_11_RADIO`) and re-filter the current view immediately.
+At startup, `main.js` instantiates and wires together six foundational subsystems:
 
-### Live Tail vs. Disk Paging
+1. **HTTP & Domain Drivers (`web/src/drivers/`):**
+   - `createHttpDriver('')` provides the shared JSON `get` / `post` transport.
+   - `createCaptureDriver(http)` wraps `/api/interfaces`, `/api/filters/presets`, `/api/status`, `/api/stats`, `/api/packets/page`, `/api/capture/conversation`, and `/api/capture/{start,stop,filter,clear,save,upload,download}`.
+   - `createStreamDriver('')` manages the persistent `EventSource` SSE connection (`/api/stream`) for live packets, stats, status, and clear events.
+   - `createRulesDriver(http)`, `createBedpyDriver(http)`, `createTerminalDriver(http, '')`, and `createInjectDriver(http)` isolate each workbench domain behind clean async methods.
+2. **Reactive Store (`core/store.js`):** Holds the single source of truth for all views, ribbon states, and telemetry.
+3. **Command Registry (`core/commands.js`):** Maps string command IDs (such as `capture.start` or `packet.editAndSend`) to handlers, enablement predicates, and keyboard shortcuts.
+4. **Context Menu Manager (`shell/context_menu.js`):** Provides a single shared floating popup/submenu engine with viewport collision detection and keyboard navigation.
+5. **Views (`web/src/views/`):** All nine Workbench views are instantiated once at boot (`captureView`, `activitiesView`, `analyticsView`, `terminalView`, `interfacesView`, `rulesView`, `pythonView`, `injectView`, `wikiView`) so their DOM state, scroll positions, and form inputs persist when you switch tabs.
+6. **App Shell (`shell/app_shell.js`):** Mounts the four-zone desktop frame, binds hash routing, and dispatches `onShow` / `onHide` lifecycle hooks.
 
-Rendering 100,000 DOM rows in a browser tab would freeze any UI. Instead, Bedrock streams 100% of captured packets straight to a `.pcap` file on disk while the Capture table shows a crisp **50-row window**:
-
-- **Live Tail:** Auto-scrolls with the newest 50 packets arriving over SSE (`/api/stream`).
-- **◀ Prev 50 / Next 50 ▶:** Queries `/api/packets/page?offset=...&limit=50` so you can browse any part of a multi-gigabyte capture with zero UI lag.
-
-### Three-Tab Inspector & Byte Dump
-
-Clicking any packet updates two synchronized panes:
-
-1. **Inspector (`bedins` / `c` / `json`):**
-   - **`.trs` Tree:** Interactive nested tree from `bedins_parse_to_json()` with layman `short`/`long`/`hint` descriptions. Hovering or clicking a field highlights its exact byte span in the byte dump!
-   - **C Decode:** Fast flat summary from `bedcode.h`.
-   - **JSON:** Raw JSON representation for copying into scripts.
-2. **Frame Bytes (`Hex` / `Bin` / `ASCII`):** Switchable via the Ribbon (`Edit` or `Capture` tab) to inspect raw bytes in hexadecimal, binary bitstreams, or printable ASCII.
+After mounting the shell, `main.js` attaches global keyboard shortcuts (`attachShortcuts`), connects the SSE stream, runs `refreshAll()` (fetching interfaces, filter presets, capture status, stats, `.trs` rules, terminal status, and injector schemas in parallel via `Promise.all`), and starts `pollTerminalStatus()`.
 
 ---
 
-## 3. Context Menus: Deep Investigation in One Right-Click
+## 2. Four-Zone App Shell (`app_shell.js` & `alert_bar.js`)
 
-Right-clicking any row in the **Capture** table (or any node in the `.trs` tree) opens a rich context menu:
+`createAppShell()` in `web/src/shell/app_shell.js` organizes the browser viewport into a fixed, non-scrolling desktop frame:
 
-- **Follow Conversation:** Opens a dedicated conversation modal showing all packets exchanged between `src` and `dst` (fetched from `/api/capture/conversation`) alongside an interactive **Data Sent Over Time** SVG graph.
-  - Right-click the SVG graph to switch between **5 chart modes**, **Pause/Play** live updates, **drag along the X-axis** to zoom into a microsecond burst, or open the **Bigger Dialogue** view.
-- **Packet Specific Actions:** Automatically appears when the packet's `.trs` rule defines an `action` (e.g., `Probe Req -> Probe Resp`, `ARP Req -> ARP Reply`, `TCP -> RST / SYN+ACK`). Selecting it opens **Inject** pre-populated with peer addresses swapped and protocol defaults intact.
-- **Translate Unencrypted Data:** Scans the packet for printable ASCII/UTF-8 strings and 802.11 Supported Rates, decoding them cleanly while flagging encrypted or high-entropy payloads.
-- **Edit & Send:** Loads the captured packet directly into the **Inject** builder and automatically recalculates TX Radiotap headers so you can tweak a single field and re-transmit.
-- **Copy Summary / Copy JSON:** Copies the packet's summary line or full JSON object to your clipboard.
+| Zone | Element / Module | Height | Responsibility |
+| :--- | :--- | :--- | :--- |
+| **1. Top Menu Bar** | `shell/menu_bar.js` | `~30px` | Office-style top menus (`File`, `Capture`, `Edit`, `View`, `Terminal`, `Tools`, `Wiki`), live stream badge, and active view indicator. |
+| **2. Contextual Ribbon** | `shell/ribbon.js` | `~58px` | Top-level view tabs (`Alt+1`–`Alt+9`) plus divider-separated action groups for the active menu or view. |
+| **3. Alert Bar & Workspace** | `shell/alert_bar.js` + `<main class="workspace">` | `flex-grow` | Dismissible status/error banner above the multi-view container where each view lives in its own `<section class="workspace-view">`. |
+| **4. Bottom Status Bar** | `shell/status_bar.js` | `~26px` | Micro-telemetry: SSE connection dot, capture state, active source, packet/byte counters, Alpine state, and active view. |
 
----
+### View Persistence & Lifecycle Hooks
 
-## 4. Interfaces Workbench (`Alt+5`)
+Each of the nine views is wrapped in `<section class="workspace-view" data-view="<id>">` inside `<main class="workspace">`. Switching views toggles the `.active` CSS class rather than destroying and recreating DOM nodes. This means you can start a capture, switch to **Inject** to craft a frame, jump to **Terminal** to run `jq`, and return to **Capture** without losing your selected packet or filter text.
 
-Before capturing Wi-Fi management frames or custom OTA protocols, you need a clean monitor interface:
+To avoid wasted background work, `syncActiveView(state)` invokes `views[currentView]?.onHide()` on the outgoing view and `views[next]?.onShow?.()` on the incoming view. For example, `inject_view.js` uses `onShow` to start its 800 ms job-status polling timer and `onHide` to clear it when you leave the **Inject** tab.
 
-- **Physical NICs:** Toggle **UP / DOWN**, **Rename** interfaces, or set the **Wi-Fi Channel** (`1–14` on 2.4 GHz, `36–165` on 5 GHz) for monitor interfaces.
-- **Virtual Interfaces:** Create and delete `monitor` (e.g., `mon0` attached to `phy0`), `dummy` (isolated loopback-like L2 testing), and `veth` (paired virtual Ethernet cables for local testing without hardware).
+### Hash Routing
 
-> **Wi-Fi Tip:** If `wlp1s0` and `mon0` share the same `phy0` radio, bring `wlp1s0` **DOWN** in the **Interfaces** tab so NetworkManager cannot hop channels behind your back while you capture or inject on `mon0`.
+`app_shell.js` synchronizes `store.getState().activeView` with `window.location.hash` using `#/<view>` routes (such as `#/capture`, `#/inject`, or `#/wiki`). Both `hashchange` events and initial page loads are parsed safely: any unknown route falls back to `'capture'`.
 
----
+### Dismissible Alert Bar (`alert_bar.js`)
 
-## 5. Inject Workbench (`Alt+8`)
-
-The **Inject** tab turns every `.trs` `builder { ... }` block into a zero-hex packet synthesizer and scheduler:
-
-- **Multi-Tab Jobs:** Keep multiple packet templates open side-by-side (for example, a Beacon broadcaster in Tab 1 and an ARP Responder in Tab 2).
-- **Smart Controls:** `flags` render as interactive checkbox grids; `enum` renders as labeled dropdowns; `tlv` fields render as clean text/number inputs without manual length math.
-- **MAC Helper Dropdown (`▾`):** Present on every MAC address input in both **Inject** and **Filter Presets**. It lists captured Access Points (with Beacon SSID and channel) and Stations; right-click any entry for **Show Basic Information** or **Follow Conversation**.
-- **Guardrail Strip:** Real-time pre-flight validator (`packet_validator.js`) that warns you about common mistakes (for example, sending a Beacon at `1000 ms` instead of `100 ms`, using a truncated Country IE, or targeting a `DOWN` interface) and offers one-click **Fix** buttons.
-- **Dynamic `{var}` Arrays:** Put `{mac}` or `{seq}` in any field and define cycling value lists or ranges in the Variables table to fuzz or sweep across channels/MACs automatically.
-- **Inject Replies Panel:** When crafting request-type frames—specifically **Probe Request (`5020`)**, **RTS (`5040`)**, **Authentication (`5030`)**, **Association Request (`5033`)**, **ARP (`1010` op=1)**, **ICMP Echo (`3020` type=8)**, or **TCP/UDP (`3000`/`3010`)**—a live **Replies** panel below the builder automatically filters and displays matching peer responses (`Probe Response 5021`, `CTS 5041`, `Assoc Response 5034`, `ARP Reply`, `ICMP Echo Reply`, etc.).
+Between the Ribbon and the Workspace sits `createAlertBar({ store })`. Whenever any command or view sets `store.setState({ alert: { kind: 'ok' | 'err', text: '...' } })`, the bar reveals itself with `role="alert"` and the appropriate severity styling. Clicking the `×` button clears `alert: null` in the store and hides the banner again.
 
 ---
 
-## 6. Bedpy (`Alt+7`) & Alpine Terminal (`Alt+4`)
+## 3. Top Menu Bar (`menu_bar.js` & `config/menus.js`)
 
-### Bedpy Multi-Instance Python Runtime (`Alt+7`)
+`createMenuBar()` renders the seven top-level triggers defined in `web/src/config/menus.js`:
 
-- Create multiple isolated Python 3 interpreter instances, rename tabs, load `.py` scripts from disk or editor, execute REPL snippets, and stop/clear consoles independently.
-- Ideal for stateful protocol responders (e.g., `scripts/eapol_handshake_logger.py` or `scripts/wifi_beacon_eapol_correlator.py`).
+- `File` (`id: 'file'`)
+- `Capture` (`id: 'capture'`)
+- `Edit` (`id: 'edit'`)
+- `View` (`id: 'view'`)
+- `Terminal` (`id: 'terminal'`)
+- `Tools` (`id: 'tools'`)
+- `Wiki` (`id: 'wiki'`)
 
-### Rootless Alpine Linux Terminal (`Alt+4`)
+Clicking any menu trigger sets `store.setState({ ribbonGroup: m.id })`, which immediately swaps the Ribbon below it to display that menu's grouped commands without changing your active workspace tab. When `ribbonGroup` is empty (`''`, such as after clicking a Ribbon tab or pressing `Alt+1`–`Alt+9`), the Menu Bar highlights the contextual default: `'terminal'` when viewing Terminal, `'wiki'` when viewing Wiki, and `'capture'` for other views.
 
-- Click **Bootstrap Alpine** once to initialize a lightweight Alpine Linux rootfs, then open as many **New Alpine** (or **New Host**) PTY tabs as you need.
-- **Upload File…:** Push scripts or `.pcap` files straight into the Alpine filesystem.
-- **Sync Packets:** Exports the latest captured packets to `/readwire/packets/latest.json` inside the Alpine environment so standard Linux CLI tools (`jq`, `python3`, `awk`) can process live traffic immediately.
-
----
-
-## 7. Automating Workbench Workflows via C, Python, JS & curl
-
-Everything you click in the Workbench is backed by public APIs:
-
-### C: Bridge Capture & Synthesis (`nethat_bridge.h`)
-
-```c
-#include "nethat_bridge.h"
-
-void reply_to_probe(const bedins_engine_t *eng, bedrock_session_t *sess, const char *client_mac) {
-    char err[BEDROCK_ERRBUF_SIZE];
-    bedins_kv_t kvs[] = {
-        { "addr1", client_mac },
-        { "addr2", "02:ca:fe:ba:be:01" },
-        { "addr3", "02:ca:fe:ba:be:01" },
-        { "ssid",  "Readwire_Lab" },
-    };
-    size_t sent = 0;
-    nethat_bridge_build_and_send(eng, sess, 5021, kvs, 4, &sent, err, sizeof(err));
-}
-```
-
-### Python: Automate Bedpy & Capture (`nethat_sdk.py`)
-
-```python
-import nethat_sdk as rw
-
-# Create a named Bedpy instance and run a quick check
-inst = rw.bedpy_instances()
-print("Bedpy instances:", inst)
-res = rw.bedpy_exec(0, "print('Hello from Bedpy!')")
-print(res)
-```
-
-### JavaScript: Sync Packets to Alpine & Subscribe to SSE
-
-```js
-import { createHttpDriver } from './drivers/http.js';
-import { createTerminalDriver } from './drivers/terminal_driver.js';
-import { createStreamDriver } from './drivers/stream_driver.js';
-
-const http = createHttpDriver('http://127.0.0.1:8080');
-const term = createTerminalDriver(http, 'http://127.0.0.1:8080');
-const stream = createStreamDriver('http://127.0.0.1:8080');
-
-await term.syncPackets(); // writes /readwire/packets/latest.json
-stream.connect({
-  onPacket: (pkt) => console.log('Live packet:', pkt.id, pkt.summary),
-});
-```
-
-### curl: Sync Packets & Query Conversation History
-
-```bash
-# Export latest packets into Alpine's /readwire/packets/latest.json
-curl -s -X POST http://127.0.0.1:8080/api/terminal/sync-packets -H "Content-Type: application/json" -d '{}' | jq .
-
-# Query all packets between two MAC addresses (Follow Conversation)
-curl -s "http://127.0.0.1:8080/api/capture/conversation?a=02:ca:fe:ba:be:01&b=ff:ff:ff:ff:ff:ff&limit=100" | jq .
-```
+On the right side of the Menu Bar, two live badges give an at-a-glance health check:
+- **Connection Badge:** Shows `Live stream` when `s.sseConnected` is `true`, or `Offline` if the SSE stream drops.
+- **View Badge:** Displays the uppercase name of `s.activeView` (e.g., `CAPTURE`, `INJECT`).
 
 ---
 
-## 8. Activities (`Alt+2`), Analytics (`Alt+3`), Rules (`Alt+6`) & Wiki (`Alt+9`)
+## 4. Contextual Ribbon (`ribbon.js` & `config/ribbon.js`)
 
-### Activities (`Alt+2`)
+The Ribbon (`web/src/shell/ribbon.js`) combines two strips: the **View Tab Strip** (`role="tablist"`) and the **Command Groups Strip** (`.ribbon-groups`).
 
-While the **Capture** view shows every raw frame, **Activities** (`activity_engine.js`) distills raw traffic into high-level network events—such as APs discovered via Beacons, Probe sweeps, Authentication/Association handshakes, EAPOL 4-Way Handshakes, ARP discoveries, and DNS queries—so you can spot what happened on a busy channel in seconds.
+### The 9 Workbench Tabs (`RIBBON_TABS`)
 
-### Analytics (`Alt+3`)
+| Shortcut | Tab ID | Label | Primary Purpose |
+| :--- | :--- | :--- | :--- |
+| `Alt+1` | `capture` | **Capture** | Live/offline capture, BPF filtering, 50-row paging, `.trs` protocol tree, and byte dump. |
+| `Alt+2` | `activities` | **Activities** | High-level classified network events (`activity_engine.js`) with quick jump to Capture. |
+| `Alt+3` | `analytics` | **Analytics** | Live packet/byte totals, PPS, protocol breakdown, top talkers, and top ports. |
+| `Alt+4` | `terminal` | **Terminal** | Multi-tab rootless Alpine Linux & Host PTY terminals with file upload and packet sync. |
+| `Alt+5` | `interfaces` | **Interfaces** | Manage host NICs (UP/DOWN, Rename, Wi-Fi Channel) and create virtual `monitor` / `dummy` / `veth` / `vlan` interfaces. |
+| `Alt+6` | `rules` | **Rules** | Browse loaded `.trs` files in a nested folder tree, inspect dispatch conditions, and hot-reload rules from disk. |
+| `Alt+7` | `python` | **Bedpy** | Multi-instance persistent Python 3 scripting & live packet-hook REPL. |
+| `Alt+8` | `inject` | **Inject** | Zero-hex `.trs` packet builder, MAC Helper, Guardrails, Replies panel, and scheduled TX jobs. |
+| `Alt+9` | `wiki` | **Wiki** | Built-in ArchWiki-style searchable encyclopedia for IEEE 802, IP/L4, L7, and Readwire APIs. |
 
-Provides real-time telemetry powered by `GET /api/stats` and SSE `stats` events:
-- **Total Packets & Total Bytes** across the session
-- **Packets Per Second (PPS)** live rate
-- **Protocol Distribution** (Ethernet, 802.11, IPv4, TCP, UDP, DNS, etc.)
-- **Top Talkers** (most active source/destination MACs and IPs)
-- **Top Ports** (most active TCP/UDP service ports)
+### Ribbon Groups, Split Buttons & Memoized Rendering
 
-### Rules (`Alt+6`)
+`getRibbonGroups(activeView, state)` in `web/src/config/ribbon.js` resolves `const ribbonKey = state.ribbonGroup || activeView` and returns an array of `{ label, actions }` objects. Each action renders as either:
+- **Standard Ribbon Button:** Supports `primary`, `danger`, `ghost`, `iconOnly`, `disabled(state)`, and `toggled(state)` flags. Clicking runs `act.onClick(state)` if defined, or `commands.run(act.cmd)`.
+- **Split Button (`type: 'split'`):** Renders a primary action button paired with a chevron dropdown button (`chevD`). Clicking the chevron opens a floating menu via `contextMenu.openBelow(dropBtn, act.menu(state))`—used in the **Capture** ribbon's **Copy** button (`Copy Summary` / `Copy JSON`).
 
-Displays every loaded `.trs` file in `trs_lib/`, the total indexed protocol count, and a live table of registered `.trs` rules. Use **Reload Rules** in the Ribbon after editing any `.trs` file on disk to hot-swap the dispatch index without restarting the server.
+To prevent unnecessary DOM churn during high-rate packet bursts, `ribbon.js` computes a composite `lastKey` string from `activeView`, `ribbonGroup`, `capture.running`, `selectedPacket.id`, `terminal.pty.running`, `terminal.alpine.state`, `dumpFormat`, and `inspectorTab`. The Ribbon only re-renders when one of those eight values actually changes.
 
-### Wiki (`Alt+9`)
+### Complete Menu & View Ribbon Reference
 
-An offline-first, ArchWiki-style Markdown reader (`wiki_view.js`) backed by `/wiki/wiki_manifest.json`. Type any keyword (`beacon`, `radiotap`, `bedrock_open`, `custom`, `eapol`, `bpf`) into the filter bar to jump straight to the matching protocol or API reference.
-
----
-
-## 9. Recommended End-to-End Lab Workflow
-
-Here is how the pieces fit together during a typical wireless or protocol-analysis session:
-
-1. **Prepare Interface (`Alt+5`):** Bring `wlp1s0` **DOWN**, create or select `mon0`, and tune it to your target channel (e.g., Channel `6`).
-2. **Start Capture (`Alt+1`):** Select `mon0`, pick a preset from **Filter Presets…** (or leave BPF blank), and click **Start**.
-3. **Inspect & Follow:** Click any packet to explore its `.trs` tree and highlighted hex bytes. Right-click a row and choose **Follow Conversation** to watch the **Data Sent Over Time** SVG graph, or choose **Translate Unencrypted Data** to extract readable strings.
-4. **Craft & Reply (`Alt+8`):** Right-click a Probe Request or ARP Request and pick **Packet Specific Actions** (or **Edit & Send**). Watch the **Replies** panel below the builder light up as peers respond in real time.
-5. **Script & Automate (`Alt+7` / `Alt+4`):** Drop into **Bedpy** to run a Python packet hook, or open an **Alpine Terminal**, click **Sync Packets**, and slice `/readwire/packets/latest.json` with `jq`.
-
----
-
-## 10. Quick Reference: Keyboard Shortcuts & Ribbon Menus
-
-| Shortcut / Menu | Action |
+| Ribbon Key | Groups & Actions |
 | :--- | :--- |
-| `Alt+1` – `Alt+9` | Switch directly between **Capture**, **Activities**, **Analytics**, **Terminal**, **Interfaces**, **Rules**, **Bedpy**, **Inject**, and **Wiki**. |
-| `File` Menu | Open host `.pcap`, upload device `.pcap`, save/download `.pcap`, start/stop/clear capture. |
-| `Capture` Menu | Start/stop/clear, switch Inspector (`.trs` Tree / C Decode / JSON), switch Byte Format (`Hex` / `Bin` / `ASCII`), Follow Conversation, Edit & Send. |
-| `Edit` Menu | Packet actions (Follow Conversation, Edit & Send, Copy Summary, Copy JSON) and Byte Format toggles. |
-| `View` Menu | Jump to any of the 9 Workbench views. |
-| `Terminal` Menu | Bootstrap Alpine, start Alpine/Host PTY, stop active PTY, Paste Text, Upload File, Sync Packets. |
-| `Tools` Menu | Open Interfaces, Rules Tree, Reload `.trs`, Bedpy Console, Packet Injector, or Refresh All. |
-| `Wiki` Menu | Jump to Quick Start, Wi-Fi & Radiotap, Beacons & Probes, BPF Filters, Trail (`.trs`), or Custom OTA. |
+| **`file`** | **PCAP Files:** `Open (Host)…`, `Upload (Device)…`, `Save (Host)`, `Save As…`, `Download .pcap`<br>**Session:** `Start Capture`, `Stop Capture`, `Clear Buffer` |
+| **`capture`** | **Session:** `Start`, `Stop`, `Clear`<br>**Inspector:** `.trs Tree`, `C Decode`, `JSON`<br>**Bytes:** `Hex`, `Bin`, `ASCII`<br>**Packet:** `Follow Conv`, `Edit & Send`, `Copy` (split: `Copy Summary` / `Copy JSON`) |
+| **`edit`** | **Packet Actions:** `Follow Conversation`, `Edit & Send`, `Copy Summary`, `Copy JSON`<br>**Byte Format:** `Hex`, `Bin`, `ASCII` |
+| **`view`** | **Workbenches:** One-click buttons for all 9 views (`Capture` through `Wiki`) |
+| **`terminal`** | **Alpine Linux:** `Bootstrap Alpine` / `Alpine Ready`, `New Alpine`, `New Host`, `Stop Active`<br>**Platform Bridge:** `Paste Text`, `Upload File…`, `Sync Packets`, `Refresh` |
+| **`tools`** | **System & Library:** `Interfaces`, `Rules Tree`, `Reload .trs`, `Bedpy Console`, `Packet Injector`, `Refresh All` |
+| **`wiki`** | **Encyclopedia:** `Quick Start`, `Wi-Fi & Radiotap`, `Beacons & Probes`, `BPF Filters`, `Trail (.trs)`, `Custom OTA`<br>**Jump To:** `Capture`, `Injector`, `Interfaces` |
+| **`activities`** | **Network Activities:** `Capture View`, `Clear Log` |
+| **`analytics`** | **Telemetry:** `Refresh`, `Clear Buffer` |
+| **`interfaces`** | **Interfaces:** `Refresh List` |
+| **`rules`** | **Bedins Library:** `Reload Rules` |
+| **`inject`** | **Packet Synthesis:** `Refresh Schemas`, `Open Rules` |
+| **`python`** | **Bedpy Runtime:** `Refresh`, `Stop Script` |
+
+---
+
+## 5. Bottom Status Bar (`status_bar.js`)
+
+`createStatusBar({ store })` renders a compact `~26px` footer split into left and right telemetry clusters:
+
+- **Left Cluster:**
+  1. **SSE Indicator:** Green (`ok`) or red (`err`) dot with `SSE Live` or `Offline`.
+  2. **Capture State:** `Capturing` when `s.capture?.running` is truthy, otherwise `Idle`.
+  3. **Active Source:** Interface name or `.pcap` path (`s.capture?.source || 'No source'`).
+  4. **Packet Counter:** `${s.packets.length} / ${s.stats?.total_packets || 0} pkts`, showing the in-memory live window alongside the total session count.
+- **Right Cluster:**
+  1. **Alpine Status:** `Alpine: <state>` (plus `(<N> live)` when active PTY sessions exist).
+  2. **Total Bytes:** Formatted via `formatBytes(s.stats?.total_bytes || 0)`.
+  3. **Active View:** Current `s.activeView` identifier.
+  4. **Version Tag:** `v0.2 workbench`.
+
+---
+
+## 6. Floating Context Menus (`context_menu.js`)
+
+Every right-click menu and Ribbon split-button dropdown in the Workbench is powered by `createContextMenu()` in `web/src/shell/context_menu.js`.
+
+### Features & Positioning
+
+- **Viewport Collision Detection (`positionPopup`):** Before becoming visible, the menu is measured via `getBoundingClientRect()`. If it would overflow the right or bottom edge of `window.innerWidth` / `window.innerHeight`, it is clamped inward with a `6px` margin. Nested submenus (`preferRightOfRect`) open to the right of their parent item by default, flipping to the left if insufficient horizontal space remains.
+- **Item Types:** Supports clickable actions (with `icon`, `label`, right-aligned `shortcut`, and `disabled` boolean or predicate), `type: 'separator'`, `type: 'heading'`, and nested `submenu` arrays opened on `mouseenter`.
+- **Keyboard & Dismissal:**
+  - `ArrowDown` / `ArrowUp` cycles through enabled items, skipping disabled entries.
+  - `Enter` activates the focused item.
+  - `Escape`, window `resize`, or clicking outside `.popup-menu` (except `.menu-trigger`) closes all open menus.
+- **Binding Helper:** Views attach menus cleanly via `contextMenu.bindContextMenu(targetEl, getItems)`, which calls `e.preventDefault()`, stops propagation, and opens at `(e.clientX, e.clientY)`.
+
+---
+
+## 7. Reactive Store, Command Registry & Keyboard Shortcuts
+
+### Reactive Store (`core/store.js`)
+
+`createStore(initial)` implements a minimal, zero-dependency pub/sub store:
+- `getState()` returns the current immutable state snapshot.
+- `setState(patch)` accepts either a partial object or an updater function `(state) => nextPatch`, merges it into a shallow copy (`state = { ...state, ...next }`), and notifies every subscriber.
+- `subscribe(fn)` registers a listener and returns an unsubscribe function.
+
+The initial state in `main.js` tracks: `activeView`, `ribbonGroup`, `sseConnected`, `capture`, `stats`, `packets`, `activities`, `schemas`, `selectedPacket`, `inspectorTab`, `dumpFormat`, `interfaces`, `presets`, `rules`, `terminal`, `alert`, and `commands`.
+
+### Command Registry (`core/commands.js`)
+
+`createCommandRegistry()` decouples UI widgets from action implementations. Any button, menu item, or shortcut calls `commands.run(id, ...args)`:
+- `register(def)` stores `{ id, shortcut?, isEnabled?, run }`.
+- `run(id, ...args)` checks `cmd.isEnabled(...args)` if present and aborts silently if disabled, otherwise invokes `cmd.run(...args)`.
+- `list()` returns all registered commands so `keyboard.js` can match shortcuts dynamically.
+
+### Global Keyboard Shortcuts (`core/keyboard.js`)
+
+`attachShortcuts(commands, { onEscape })` normalizes `keydown` events into combos (`Ctrl+Shift+Alt+KEY`) with two important ergonomics guards:
+1. **Terminal Passthrough:** If focus is inside `.term-viewport`, all shortcuts *without* `Alt` are ignored so `Ctrl+C`, `Ctrl+L`, and `Ctrl+S` go straight to your Alpine or Host shell. `Alt+1`–`Alt+9` still switch tabs immediately.
+2. **Input Field Guard:** When typing inside `<input>`, `<textarea>`, or `<select>`, bare single-key shortcuts without `Ctrl`, `Meta`, or `Alt` are skipped.
+3. **Escape Priority:** `Escape` is routed to `onEscape(e)` first (which closes any open `contextMenu` via `contextMenu.handleKey(e)`).
+
+| Shortcut | Command ID | Action |
+| :--- | :--- | :--- |
+| `Alt+1` – `Alt+9` | `nav.<view>` | Switch directly between all 9 Workbench tabs. |
+| `Ctrl+O` | `capture.openFile` | Open a `.pcap` file on the host filesystem. |
+| `Ctrl+S` | `capture.save` | Save full capture to the last used host path (or prompt via Save As). |
+| `Ctrl+Shift+A` | `capture.saveAs` | Save full capture to a new host `.pcap` path. |
+| `Ctrl+Shift+S` | `capture.start` | Start live or file capture (when idle). |
+| `Ctrl+Shift+X` | `capture.stop` | Stop active capture (when running). |
+| `Ctrl+L` | `capture.clear` | Clear server capture buffer and UI packet table. |
+| `Ctrl+Shift+E` | `packet.editAndSend` | Open the selected packet in the **Inject** builder. |
+| `Ctrl+Shift+C` | `packet.copySummary` | Copy the selected packet's summary string to clipboard. |
+
+---
+
+## 8. 50-Packet Paging & High-Rate SSE Coalescing
+
+Rendering 100,000 DOM rows in a browser tab would freeze any UI. Readwire avoids this with a two-tier streaming and paging architecture across `main.js` and `capture_view.js`:
+
+1. **150 ms SSE Batching (`main.js`):**
+   - Incoming `onPacket` events from `/api/stream` are pushed into `pendingPkts` instead of triggering a DOM update per packet.
+   - A `150 ms` timer (`flushPendingPackets`) flushes the batch in one `store.setState` call, keeping at most the newest **50 packets** in `store.packets` (`if (next.length > 50) next.splice(0, next.length - 50)`).
+   - Simultaneously, `flushPendingPackets` feeds each packet through `classifyPacketActivity(pkt)` and coalesces consecutive matching activities (up to `250` entries in `store.activities`).
+2. **100 ms + `requestAnimationFrame` Table Render (`capture_view.js`):**
+   - In `live` mode (`pageMode === 'live'`), `capture_view.js` schedules row renders at most once per `100 ms` aligned to `requestAnimationFrame`, displaying `packets.slice(-50)`.
+3. **Lossless Disk Paging (`◀ Prev 50` / `Next 50 ▶` / `Live Tail`):**
+   - Meanwhile, Bedrock writes 100% of captured packets to disk.
+   - Clicking **◀ Prev 50** switches `pageMode` to `'paged'` and calls `drivers.capture.getPacketsPage(offset, 50)` (`GET /api/packets/page?offset=...&limit=50`).
+   - The header counter updates to `Showing <start>–<end> of <total> recorded`, and **Live Tail** becomes visible so you can snap back to real-time tailing with one click. Advancing **Next 50 ▶** past the final page automatically restores `pageMode = 'live'`.
+
+---
+
+## 9. File Workflows: Open, Upload, Save, Save As & Download
+
+The `File` menu in `config/ribbon.js` (and its keyboard shortcuts in `main.js`) gives you five distinct ways to move `.pcap` captures between your browser, the server host, and Bedrock:
+
+| Action | Shortcut | Direction | Endpoint / Mechanism |
+| :--- | :--- | :--- | :--- |
+| **Open (Host)…** | `Ctrl+O` | Host disk → Server | Prompts for a server-side path (default `/tmp/capture.pcap`), switches to **Capture**, sets `.pcap File` mode, and calls `drivers.capture.start({ mode: 'file', source, filter: '' })`. |
+| **Upload (Device)…** | — | Browser → Server | Opens a native file picker (`.pcap,.pcapng,.cap`), uploads via `POST /api/capture/upload`, populates the file source input, and immediately starts dissecting the uploaded file. |
+| **Save (Host)** | `Ctrl+S` | Server → Host disk | Calls `drivers.capture.savePcap(lastSavedPcapPath)` (`POST /api/capture/save`). If no path has been saved yet in this session, automatically delegates to **Save As…**. |
+| **Save As…** | `Ctrl+Shift+A` | Server → Host disk | Prompts for a destination path (default `/tmp/nethat_capture.pcap`), writes the full disk-backed capture via `POST /api/capture/save`, and remembers `lastSavedPcapPath`. |
+| **Download .pcap** | — | Server → Browser | Triggers a direct browser download from `/api/capture/download` with filename `nethat_capture.pcap`. |
+
+> **Tip:** Because Bedrock streams all captured packets to its session `.pcap` on disk, **Save (Host)** and **Download .pcap** export the *entire* capture—not just the 50 packets currently visible in Live Tail.
+
+---
+
+## 10. End-to-End Lab Workflow Example
+
+Here is how the Workbench shell ties all nine tabs together during a typical analysis session:
+
+1. **Open a Capture or Go Live:** Press `Alt+5` (**Interfaces**) to bring a monitor interface like `mon0` **UP** on Channel `6`, then press `Alt+1` (**Capture**) and `Ctrl+Shift+S` to start capturing. Alternatively, open the **File** menu and click **Upload (Device)…** to analyze a `.pcap` from your laptop.
+2. **Page Without Lag:** Let traffic run; the Status Bar shows total recorded packets climbing while the Capture table stays responsive at 50 rows. Click **◀ Prev 50** to inspect earlier frames, then **Live Tail** to return.
+3. **Investigate & Pivot:** Select a packet to highlight its `.trs` tree and raw bytes, or right-click to open **Follow Conversation** or **Translate Unencrypted Data**. Press `Ctrl+Shift+E` (**Edit & Send**) to jump straight to **Inject** (`Alt+8`) with that packet's fields pre-populated.
+4. **Automate & Export:** Switch to **Terminal** (`Alt+4`), click **Sync Packets** in the **Terminal** ribbon to export `/nethat/packets/latest.json` into Alpine, slice it with `jq` or Python, and finally press `Ctrl+S` to save the full `.pcap` on the host.
