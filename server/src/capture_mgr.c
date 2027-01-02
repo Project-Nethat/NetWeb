@@ -361,6 +361,13 @@ int capture_mgr_start(capture_mgr_t *mgr,
     if (applied_filter[0] != '\0') {
         st = bedrock_set_filter(session, applied_filter, errbuf, errbuf_size);
         if (st != BEDROCK_OK) {
+            if (errbuf != NULL && errbuf_size > 0 &&
+                strstr(errbuf, "DLT_EN10MB") != NULL &&
+                strstr(applied_filter, "wlan") != NULL) {
+                size_t cur = strlen(errbuf);
+                snprintf(errbuf + cur, (errbuf_size > cur) ? (errbuf_size - cur) : 0,
+                         " (hint: use a monitor-mode interface such as mon0 for 802.11 wlan filters)");
+            }
             bedrock_close(session);
             return -1;
         }
@@ -508,6 +515,25 @@ static int filter_existing_ring_locked(capture_mgr_t *mgr,
     return 0;
 }
 
+static int validate_filter_any_common_dlt(const char *expr, char *errbuf, size_t errbuf_size) {
+    if (expr == NULL || expr[0] == '\0') return 0;
+    if (bedrock_validate_filter(expr, errbuf, errbuf_size) == BEDROCK_OK) {
+        return 0;
+    }
+    pcap_t *wl = pcap_open_dead(DLT_IEEE802_11_RADIO, 65535);
+    if (wl != NULL) {
+        struct bpf_program prog;
+        if (pcap_compile(wl, &prog, expr, 1, PCAP_NETMASK_UNKNOWN) == 0) {
+            pcap_freecode(&prog);
+            pcap_close(wl);
+            if (errbuf && errbuf_size > 0) errbuf[0] = '\0';
+            return 0;
+        }
+        pcap_close(wl);
+    }
+    return -1;
+}
+
 int capture_mgr_apply_filter(capture_mgr_t *mgr,
                              const char *filter,
                              char *errbuf,
@@ -520,11 +546,18 @@ int capture_mgr_apply_filter(capture_mgr_t *mgr,
     if (mgr->running && !mgr->is_offline && mgr->session != NULL) {
         bedrock_status_t st = bedrock_set_filter(mgr->session, expr, errbuf, errbuf_size);
         if (st != BEDROCK_OK) {
+            if (errbuf != NULL && errbuf_size > 0 &&
+                strstr(errbuf, "DLT_EN10MB") != NULL &&
+                strstr(expr, "wlan") != NULL) {
+                size_t cur = strlen(errbuf);
+                snprintf(errbuf + cur, (errbuf_size > cur) ? (errbuf_size - cur) : 0,
+                         " (hint: switch to a monitor-mode interface such as mon0 for 802.11 wlan filters)");
+            }
             pthread_mutex_unlock(&mgr->lock);
             return -1;
         }
     } else if (expr[0] != '\0' && mgr->datalink[0] == '\0') {
-        if (bedrock_validate_filter(expr, errbuf, errbuf_size) != BEDROCK_OK) {
+        if (validate_filter_any_common_dlt(expr, errbuf, errbuf_size) != 0) {
             pthread_mutex_unlock(&mgr->lock);
             return -1;
         }

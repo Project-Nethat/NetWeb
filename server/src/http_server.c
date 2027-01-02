@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <pcap/pcap.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -234,6 +235,18 @@ static void handle_validate_filter(int fd, const char *body) {
 
     char errbuf[BEDROCK_ERRBUF_SIZE];
     bedrock_status_t st = bedrock_validate_filter(expr, errbuf, sizeof(errbuf));
+    if (st != BEDROCK_OK && expr[0] != '\0') {
+        pcap_t *wl = pcap_open_dead(DLT_IEEE802_11_RADIO, 65535);
+        if (wl != NULL) {
+            struct bpf_program prog;
+            if (pcap_compile(wl, &prog, expr, 1, PCAP_NETMASK_UNKNOWN) == 0) {
+                pcap_freecode(&prog);
+                st = BEDROCK_OK;
+                errbuf[0] = '\0';
+            }
+            pcap_close(wl);
+        }
+    }
 
     strbuf_t sb;
     sb_init(&sb);

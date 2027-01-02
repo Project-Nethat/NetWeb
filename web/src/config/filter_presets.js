@@ -22,7 +22,7 @@ export const FILTER_PRESET_TREE = [
           { id: 'w-auth', label: 'Authentication', template: 'wlan type mgt subtype auth', desc: '802.11 Open/SAE authentication frames.' },
           { id: 'w-deauth', label: 'Deauth & Disassoc', template: 'wlan type mgt subtype deauth or wlan type mgt subtype disassoc', desc: 'Forced disconnects and kick frames.' },
           { id: 'w-assoc', label: 'Assoc Req & Resp', template: 'wlan type mgt subtype assoc-req or wlan type mgt subtype assoc-resp', desc: 'Client-to-AP association negotiation.' },
-          { id: 'w-action', label: 'Action Frames', template: 'wlan type mgt subtype action', desc: '802.11k/v/r, BlockAck setup, and spectrum actions.' },
+          { id: 'w-action', label: 'Action Frames', template: 'wlan type mgt subtype 0xd0', desc: '802.11k/v/r, BlockAck setup, and spectrum actions.' },
         ],
       },
       {
