@@ -7,12 +7,7 @@ export function createMenuBar({ menus, store }) {
   const viewBadge = el('span', { class: 'menu-bar-view-label', text: 'CAPTURE' });
   const connBadge = el('span', { class: 'status-item', text: 'Disconnected' });
 
-  const left = el('div', { class: 'menu-bar-left' }, [
-    el('div', { class: 'app-brand' }, [
-      el('span', { class: 'brand-mark', text: 'RW' }),
-      el('span', { text: 'Readwire' }),
-    ]),
-  ]);
+  const left = el('div', { class: 'menu-bar-left' });
 
   for (const m of menus) {
     const btn = el('button', {

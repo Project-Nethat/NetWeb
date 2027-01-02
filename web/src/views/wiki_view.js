@@ -1,179 +1,174 @@
 /**
- * wiki_view.js — Modular Readwire Encyclopedia & Reference Wiki.
+ * wiki_view.js — ArchWiki-style hierarchical Markdown Wiki reader.
  *
- * Dynamically loads `../wiki/index.js` so users who opt out of the Wiki
- * module during installation still get a clean, error-free workbench.
+ * Loads `/wiki/wiki_manifest.json` and individual `.md` articles on demand.
+ * If the user opted out of the Wiki module in `readwire-installer`, it displays
+ * a clean notice without breaking the workbench.
  */
 import { clear, el } from '../core/dom.js';
+import { renderMarkdown } from '../core/markdown.js';
 
 export function createWikiView() {
-  let articles = [];
-  let loaded = false;
+  let manifest = null;
   let loadError = '';
-  let activeId = 'quickstart';
-  let activeLevel = 'All';
+  let activeId = '';
+  const mdCache = new Map();
+  const collapsedNodes = new Set();
 
   const searchInp = el('input', {
     class: 'input',
-    placeholder: 'Search Wiki articles (e.g. radiotap, beacon, .trs, bpf, wpa2)…',
-    style: 'flex:1 1 240px;',
+    placeholder: 'Filter Wiki articles (e.g. beacon, bluetooth, bedrock_open, rts, custom)...',
+    style: 'flex:1 1 260px;',
   });
 
-  const levelSel = el('select', { class: 'select' }, [
-    el('option', { value: 'All', text: 'All Levels' }),
-    el('option', { value: 'Beginner', text: 'Beginner' }),
-    el('option', { value: 'Intermediate', text: 'Intermediate' }),
-    el('option', { value: 'Expert', text: 'Expert' }),
-  ]);
-
-  const countChip = el('span', { class: 'chip info', text: 'Loading…' });
+  const breadcrumbEl = el('span', { class: 'muted mono', style: 'font-size:11px;', text: '' });
   const sidebar = el('div', { class: 'pane-scroll', style: 'padding:8px;' });
-  const reader = el('div', { class: 'pane-scroll', style: 'padding:18px 22px;' });
+  const reader = el('div', { class: 'pane-scroll selectable', style: 'padding:18px 24px;' });
 
-  function renderArticle(art) {
-    clear(reader);
-    if (!loaded) {
-      reader.appendChild(el('div', { class: 'empty-state', text: loadError || 'Loading Wiki…' }));
-      return;
+  function findArticleById(nodes, id) {
+    for (const n of nodes || []) {
+      for (const a of n.articles || []) {
+        if (a.id === id) return { article: a, path: [n.title] };
+      }
+      if (n.children) {
+        const sub = findArticleById(n.children, id);
+        if (sub) return { article: sub.article, path: [n.title, ...sub.path] };
+      }
     }
-    if (!art) {
-      reader.appendChild(el('div', { class: 'empty-state', text: 'Select an article from the Wiki index.' }));
-      return;
-    }
-
-    const lvlCls = art.level === 'Expert' ? 'warn' : (art.level === 'Intermediate' ? 'info' : 'ok');
-    reader.appendChild(el('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;' }, [
-      el('span', { class: 'chip', text: art.category }),
-      el('span', { class: `chip ${lvlCls}`, text: art.level }),
-    ]));
-    reader.appendChild(el('h2', { style: 'margin:4px 0 6px;font-size:18px;', text: art.title }));
-    reader.appendChild(el('p', { class: 'muted', style: 'margin:0 0 16px;font-size:12.5px;', text: art.summary }));
-
-    for (const sec of art.sections || []) {
-      const box = el('section', {
-        style: 'margin-bottom:16px;padding:12px 14px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2, rgba(255,255,255,0.015));',
-      }, [
-        el('h3', { style: 'margin:0 0 8px;font-size:13.5px;color:var(--accent);', text: sec.heading }),
-      ]);
-
-      const raw = String(sec.body || '');
-      const parts = raw.split(/```[\w]*\n?/);
-      parts.forEach((chunk, idx) => {
-        const trimmed = chunk.replace(/\n$/, '');
-        if (!trimmed) return;
-        if (idx % 2 === 1) {
-          box.appendChild(el('pre', {
-            class: 'console-out selectable mono',
-            style: 'margin:8px 0;padding:10px;overflow-x:auto;',
-            text: trimmed,
-          }));
-        } else {
-          for (const line of trimmed.split('\n')) {
-            if (!line.trim()) continue;
-            box.appendChild(el('p', {
-              class: 'selectable',
-              style: 'margin:0 0 6px;font-size:12.5px;line-height:1.55;',
-              text: line,
-            }));
-          }
-        }
-      });
-
-      reader.appendChild(box);
-    }
+    return null;
   }
 
-  function renderSidebar() {
-    clear(sidebar);
-    if (!loaded) {
-      sidebar.appendChild(el('div', { class: 'muted', style: 'padding:10px;font-size:11.5px;', text: loadError || 'Loading…' }));
-      return;
+  function findFirstArticle(nodes) {
+    for (const n of nodes || []) {
+      if (n.articles?.length) return n.articles[0].id;
+      if (n.children?.length) {
+        const id = findFirstArticle(n.children);
+        if (id) return id;
+      }
     }
+    return '';
+  }
 
-    const q = searchInp.value.trim().toLowerCase();
-    const filtered = articles.filter((a) => {
-      if (activeLevel !== 'All' && a.level !== activeLevel) return false;
-      if (!q) return true;
-      const hay = `${a.category} ${a.level} ${a.title} ${a.summary} ${a.sections.map((s) => `${s.heading} ${s.body}`).join(' ')}`.toLowerCase();
-      return hay.includes(q);
+  async function openArticle(id) {
+    if (!manifest) return;
+    const hit = findArticleById(manifest.categories, id);
+    if (!hit) return;
+    activeId = id;
+    breadcrumbEl.textContent = hit.path.join(' › ');
+    renderTree();
+
+    const filePath = `/wiki/${hit.article.file}`;
+    if (!mdCache.has(filePath)) {
+      reader.innerHTML = '<div class="empty-state">Loading article…</div>';
+      try {
+        const resp = await fetch(filePath);
+        if (!resp.ok) throw new Error(`Article file not installed (${hit.article.file})`);
+        mdCache.set(filePath, await resp.text());
+      } catch (err) {
+        reader.innerHTML = `<div class="empty-state">${err.message}</div>`;
+        return;
+      }
+    }
+    reader.innerHTML = renderMarkdown(mdCache.get(filePath));
+    reader.scrollTop = 0;
+  }
+
+  function nodeMatches(node, q) {
+    if (!q) return true;
+    if ((node.title || '').toLowerCase().includes(q)) return true;
+    if ((node.articles || []).some((a) => `${a.title} ${a.id} ${a.summary || ''}`.toLowerCase().includes(q))) return true;
+    return (node.children || []).some((c) => nodeMatches(c, q));
+  }
+
+  function renderNode(node, depth, q) {
+    if (!nodeMatches(node, q)) return null;
+    const key = `${depth}:${node.id}`;
+    const isCollapsed = !q && collapsedNodes.has(key);
+
+    const wrap = el('div', { style: `margin-left:${depth * 10}px;margin-bottom:4px;` });
+    const hdr = el('button', {
+      type: 'button',
+      class: 'btn btn-ghost',
+      style: 'width:100%;justify-content:flex-start;text-align:left;padding:4px 6px;font-size:11.5px;font-weight:700;',
+      text: `${isCollapsed ? '▸' : '▾'} ${node.title}`,
+      onClick: () => {
+        if (collapsedNodes.has(key)) collapsedNodes.delete(key);
+        else collapsedNodes.add(key);
+        renderTree();
+      },
     });
+    wrap.appendChild(hdr);
 
-    countChip.textContent = `${filtered.length} / ${articles.length} articles`;
-    const byCat = new Map();
-    for (const a of filtered) {
-      if (!byCat.has(a.category)) byCat.set(a.category, []);
-      byCat.get(a.category).push(a);
-    }
-
-    if (byCat.size === 0) {
-      sidebar.appendChild(el('div', { class: 'empty-state', text: 'No matching Wiki articles.' }));
-      return;
-    }
-
-    for (const [cat, list] of byCat.entries()) {
-      sidebar.appendChild(el('div', {
-        class: 'muted',
-        style: 'font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:8px 6px 4px;',
-        text: cat,
-      }));
-      for (const a of list) {
+    if (!isCollapsed) {
+      const body = el('div', { style: 'margin-left:8px;border-left:1px solid var(--border);padding-left:6px;' });
+      for (const a of node.articles || []) {
+        if (q && !`${a.title} ${a.id} ${a.summary || ''} ${node.title}`.toLowerCase().includes(q)) continue;
         const isSel = a.id === activeId;
-        sidebar.appendChild(el('button', {
+        body.appendChild(el('button', {
           type: 'button',
           class: `btn${isSel ? ' btn-primary' : ' btn-ghost'}`,
-          style: 'width:100%;justify-content:space-between;text-align:left;margin-bottom:2px;padding:6px 8px;font-size:12px;',
-          onClick: () => {
-            activeId = a.id;
-            renderSidebar();
-            renderArticle(a);
-          },
-        }, [
-          el('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', text: a.title }),
-          el('span', { class: 'muted', style: 'font-size:10px;flex:0 0 auto;', text: a.level }),
-        ]));
+          style: 'width:100%;justify-content:flex-start;text-align:left;padding:4px 7px;margin:1px 0;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
+          text: a.title,
+          title: a.summary || a.title,
+          onClick: () => openArticle(a.id),
+        }));
       }
+      for (const ch of node.children || []) {
+        const kidEl = renderNode(ch, depth + 1, q);
+        if (kidEl) body.appendChild(kidEl);
+      }
+      wrap.appendChild(body);
+    }
+    return wrap;
+  }
+
+  function renderTree() {
+    clear(sidebar);
+    if (!manifest) {
+      sidebar.appendChild(el('div', { class: 'empty-state', text: loadError || 'Loading Wiki index…' }));
+      return;
+    }
+    const q = searchInp.value.trim().toLowerCase();
+    for (const cat of manifest.categories || []) {
+      const nodeEl = renderNode(cat, 0, q);
+      if (nodeEl) sidebar.appendChild(nodeEl);
+    }
+    if (sidebar.childElementCount === 0) {
+      sidebar.appendChild(el('div', { class: 'empty-state', text: 'No matching articles.' }));
     }
   }
 
-  searchInp.addEventListener('input', renderSidebar);
-  levelSel.addEventListener('change', () => {
-    activeLevel = levelSel.value;
-    renderSidebar();
-  });
+  searchInp.addEventListener('input', renderTree);
 
   async function ensureLoaded() {
-    if (loaded) return;
+    if (manifest || loadError) return;
     try {
-      const mod = await import('../wiki/index.js');
-      articles = Array.isArray(mod.WIKI_ARTICLES) ? mod.WIKI_ARTICLES : [];
-      loaded = true;
-      if (articles.length > 0 && !articles.some((a) => a.id === activeId)) {
-        activeId = articles[0].id;
-      }
-    } catch {
-      loaded = true;
-      loadError = 'Wiki module is not installed in this Readwire build. Run readwire-installer to add the optional Wiki component.';
-      countChip.textContent = 'Not installed';
+      const resp = await fetch('/wiki/wiki_manifest.json');
+      if (!resp.ok) throw new Error('Wiki module is not installed. Run readwire-installer to install Wiki categories.');
+      manifest = await resp.json();
+      if (!activeId) activeId = findFirstArticle(manifest.categories);
+      renderTree();
+      if (activeId) await openArticle(activeId);
+    } catch (err) {
+      loadError = err.message;
+      renderTree();
+      reader.innerHTML = `<div class="empty-state">${loadError}</div>`;
     }
-    renderSidebar();
-    renderArticle(articles.find((a) => a.id === activeId) || articles[0] || null);
   }
 
   const root = el('div', { class: 'split-v' }, [
     el('div', { class: 'pane-toolbar' }, [
       el('strong', { text: 'Readwire Wiki' }),
-      countChip,
       searchInp,
-      el('label', { text: 'Level' }),
-      levelSel,
+      breadcrumbEl,
     ]),
-    el('div', { class: 'split-h', style: 'grid-template-columns:300px 1fr;' }, [
+    el('div', { class: 'split-h', style: 'grid-template-columns:310px 1fr;' }, [
       el('div', { class: 'pane border-right' }, [
-        el('div', { class: 'pane-header', text: 'Articles & Guides' }),
+        el('div', { class: 'pane-header', text: 'Wiki Categories' }),
         sidebar,
       ]),
       el('div', { class: 'pane' }, [
-        el('div', { class: 'pane-header', text: 'Article Reader' }),
+        el('div', { class: 'pane-header', text: 'Article' }),
         reader,
       ]),
     ]),
@@ -185,12 +180,7 @@ export function createWikiView() {
     el: root,
     selectTopic: async (id) => {
       await ensureLoaded();
-      const hit = articles.find((a) => a.id === id);
-      if (hit) {
-        activeId = hit.id;
-        renderSidebar();
-        renderArticle(hit);
-      }
+      if (manifest) await openArticle(id);
     },
   };
 }

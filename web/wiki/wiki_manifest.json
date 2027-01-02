@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "categories": [
+    {
+      "id": "ieee",
+      "title": "IEEE 802 & Wireless Standards",
+      "desc": "Wi-Fi (802.11), Ethernet (802.3), Bluetooth (802.15.1), and LR-WPAN (802.15.4) frame references.",
+      "articles": [
+        { "id": "ieee-overview", "title": "IEEE 802 Standards Overview", "file": "ieee/ieee_overview.md", "summary": "How IEEE 802 divides the Physical and Data Link layers across Ethernet, Wi-Fi, Bluetooth, and WPAN." }
+      ],
+      "children": [
+        {
+          "id": "ieee-wifi",
+          "title": "IEEE 802.11 (Wi-Fi)",
+          "articles": [
+            { "id": "wifi-overview", "title": "802.11 Architecture & Monitor Mode", "file": "ieee/wifi_overview.md", "summary": "Channels, BSS/BSSID, Managed vs Monitor mode, and 802.11 frame types." },
+            { "id": "wifi-radiotap", "title": "Radiotap Header (5000)", "file": "ieee/wifi_radiotap.md", "summary": "Every field in Radiotap RX/TX headers, present bitmask, TSFT, and FCS flags." },
+            { "id": "wifi-beacon", "title": "802.11 Beacon Frame (5010)", "file": "ieee/wifi_beacon.md", "summary": "Complete field-by-field breakdown of Beacons, Capabilities, and Information Elements." },
+            { "id": "wifi-probe-req", "title": "802.11 Probe Request (5020)", "file": "ieee/wifi_probe_req.md", "summary": "Active scanning, mandatory Wildcard SSID IE (00 00), and Rates." },
+            { "id": "wifi-probe-resp", "title": "802.11 Probe Response (5021)", "file": "ieee/wifi_probe_resp.md", "summary": "AP active scan replies, fixed parameters, and IEs." },
+            { "id": "wifi-auth", "title": "802.11 Authentication (5030)", "file": "ieee/wifi_auth.md", "summary": "Open System vs Shared Key authentication algorithms, sequence numbers, and status codes." },
+            { "id": "wifi-deauth", "title": "802.11 Deauth & Disassoc (5031, 5032)", "file": "ieee/wifi_deauth_disassoc.md", "summary": "Session teardown frames, IEEE reason codes, and PMF (802.11w)." },
+            { "id": "wifi-assoc", "title": "802.11 Association Req & Resp (5033, 5034)", "file": "ieee/wifi_assoc.md", "summary": "Capabilities negotiation, Listen Interval, AID assignment, and RSN." },
+            { "id": "wifi-control", "title": "802.11 Control: RTS, CTS, ACK & BlockAck (5040–5043)", "file": "ieee/wifi_control.md", "summary": "NAV airtime reservation, unicast RTS rules, SIFS ACKs, and BlockAck bitmaps." },
+            { "id": "wifi-data", "title": "802.11 Data, QoS Data & Action (5060–5080)", "file": "ieee/wifi_data.md", "summary": "ToDS/FromDS flags, QoS Control, LLC/SNAP encapsulation, and Action frames." }
+          ]
+        },
+        {
+          "id": "ieee-ethernet",
+          "title": "IEEE 802.3 (Ethernet) & L2",
+          "articles": [
+            { "id": "eth-overview", "title": "Ethernet & Layer-2 Overview", "file": "ieee/eth_overview.md", "summary": "MAC addressing, OUI/local bits, switching, and L2 encapsulation." },
+            { "id": "eth-vlan", "title": "Ethernet II & 802.1Q VLAN (1000, 1001)", "file": "ieee/eth_ethernet_vlan.md", "summary": "Destination/Source MAC, EtherType, and 802.1Q priority/VLAN tags." },
+            { "id": "eth-arp", "title": "ARP — Address Resolution Protocol (1010)", "file": "ieee/eth_arp.md", "summary": "IPv4-to-MAC resolution, opcodes, SHA/SPA/THA/TPA, and gratuitous ARP." },
+            { "id": "eth-eapol", "title": "802.1X EAPOL & WPA2 4-Way Handshake (4000)", "file": "ieee/eth_eapol.md", "summary": "EAPOL-Key fields, Key Info flags, ANonce/SNonce, MIC, and PTK verification." },
+            { "id": "eth-lldp-wol", "title": "LLDP & Wake-on-LAN (1020, 1030)", "file": "ieee/eth_lldp_wol.md", "summary": "Link-layer neighbor discovery TLVs and WoL Magic Packets." }
+          ]
+        },
+        {
+          "id": "ieee-bluetooth",
+          "title": "IEEE 802.15 (Bluetooth & WPAN)",
+          "articles": [
+            { "id": "bt-overview", "title": "Bluetooth & WPAN Overview", "file": "ieee/bt_overview.md", "summary": "Overview of IEEE 802.15.1 (Bluetooth) and 802.15.4 (Zigbee/Thread)." },
+            { "id": "bt-classic-ble", "title": "Bluetooth Classic (BR/EDR), BLE & HCI", "file": "ieee/bt_classic_ble_hci.md", "summary": "Advertising/Data channels, Access Address, PDU headers, L2CAP, ATT/GATT, and HCI." },
+            { "id": "wpan-802154", "title": "IEEE 802.15.4 (Zigbee / Thread / 6LoWPAN)", "file": "ieee/wpan_802154.md", "summary": "Low-rate WPAN MAC Frame Control, PAN ID, and short/extended addressing." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "internet",
+      "title": "Internet & Transport Protocols (L3–L4)",
+      "desc": "IPv4, IPv6, ICMP, ICMPv6, IGMP, GRE, SCTP, TCP, and UDP.",
+      "articles": [
+        { "id": "ip-overview", "title": "TCP/IP Suite & Encapsulation", "file": "internet/ip_overview.md", "summary": "How L3 routing and L4 transport ports work together." },
+        { "id": "ipv4", "title": "IPv4 Header (2000)", "file": "internet/ipv4.md", "summary": "Every field in the 20-byte IPv4 header, IHL, DSCP/ECN, fragmentation, TTL, and checksum." },
+        { "id": "ipv6", "title": "IPv6 Header (2010)", "file": "internet/ipv6.md", "summary": "Fixed 40-byte IPv6 header, Traffic Class, Flow Label, Next Header, and 128-bit addresses." },
+        { "id": "icmp-igmp", "title": "ICMP, ICMPv6, IGMP, GRE & SCTP (2020, 3020–3050)", "file": "internet/icmp_igmp.md", "summary": "Control messaging, multicast membership, tunneling, and multi-stream transport." },
+        { "id": "tcp", "title": "TCP — Transmission Control Protocol (3000)", "file": "internet/tcp.md", "summary": "Ports, Seq/Ack, Data Offset, all 9 TCP flags, Window, Checksum, and Options." },
+        { "id": "udp", "title": "UDP — User Datagram Protocol (3010)", "file": "internet/udp.md", "summary": "8-byte stateless datagram header and multiplexed services." }
+      ]
+    },
+    {
+      "id": "apps",
+      "title": "Application Protocols (L7)",
+      "desc": "DNS, mDNS, SSDP, DHCP, HTTP, TLS, SSH, FTP, SMTP, NTP, MQTT, SNMP.",
+      "articles": [
+        { "id": "apps-overview", "title": "Application Layer Dissection Overview", "file": "apps/apps_overview.md", "summary": "Port-based vs magic-byte matching and plaintext vs encrypted payloads." },
+        { "id": "dns-mdns-ssdp", "title": "DNS, mDNS & SSDP (7000, 7080, 7090)", "file": "apps/dns_mdns_ssdp.md", "summary": "DNS header flags, query/response counts, and local service discovery." },
+        { "id": "dhcp", "title": "DHCP — Dynamic Host Configuration (7060)", "file": "apps/dhcp.md", "summary": "DORA flow, BOOTP fields, Magic Cookie, and DHCP Options." },
+        { "id": "http-tls-ssh", "title": "HTTP, TLS & SSH (7010, 7020, 7030)", "file": "apps/http_tls_ssh.md", "summary": "Plaintext HTTP parsing vs encrypted TLS/SSH record inspection." },
+        { "id": "other-l7", "title": "FTP, SMTP, NTP, MQTT & SNMP (7040–7110)", "file": "apps/ftp_smtp_ntp_mqtt_snmp.md", "summary": "Command protocols, time sync, IoT pub/sub, and network management." }
+      ]
+    },
+    {
+      "id": "platform",
+      "title": "Readwire Platform & APIs",
+      "desc": "Complete guides and API references for Trail (.trs), Bedrock, and readwire-http.",
+      "articles": [],
+      "children": [
+        {
+          "id": "platform-trail",
+          "title": "Trail (.trs) Engine & API",
+          "articles": [
+            { "id": "trail-overview", "title": "Trail Architecture & Philosophy", "file": "platform/trail_overview.md", "summary": "Zero-libpcap decoding, declarative .trs rules, and packet synthesis." },
+            { "id": "trail-language", "title": "Trail (.trs) Language Reference", "file": "platform/trail_language.md", "summary": "Complete guide to writing .trs protocols, fields, TLVs, builders, and actions." },
+            { "id": "trail-custom-ota", "title": "Custom Over-the-Air Protocols with Trail", "file": "platform/trail_custom_ota.md", "summary": "Designing private peer-to-peer wireless protocols over monitor mode." },
+            { "id": "trail-api", "title": "Trail C API Reference (bedcode.h & bedins.h)", "file": "platform/trail_api.md", "summary": "Every C function in Trail explained with copy-pasteable examples." }
+          ]
+        },
+        {
+          "id": "platform-bedrock",
+          "title": "Bedrock Capture Engine & API",
+          "articles": [
+            { "id": "bedrock-overview", "title": "Bedrock Overview & Zero-Decoder Design", "file": "platform/bedrock_overview.md", "summary": "How Bedrock isolates libpcap capture, BPF filtering, and raw TX." },
+            { "id": "bedrock-api", "title": "Bedrock C API Reference (bedrock.h)", "file": "platform/bedrock_api.md", "summary": "Every C function in Bedrock explained with practical examples." }
+          ]
+        },
+        {
+          "id": "platform-http",
+          "title": "readwire-http UI, Server & SDK",
+          "articles": [
+            { "id": "readwire-http-ui", "title": "readwire-http Workbench Guide", "file": "platform/readwire_http_ui.md", "summary": "Capture, Paging, MAC Helper, Graph Zoom, Inject, Replies, Bedpy, and Alpine." },
+            { "id": "readwire-http-api", "title": "readwire-http REST, SSE & Python/JS API", "file": "platform/readwire_http_api.md", "summary": "Every HTTP endpoint, SSE stream event, Python SDK method, and JS driver." }
+          ]
+        }
+      ]
+    }
+  ]
+}

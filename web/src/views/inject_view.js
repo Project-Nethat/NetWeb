@@ -311,16 +311,14 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
       return;
     }
 
-    endianChip.textContent = `${activeSchema.endian || 'big'}-endian`;
     schemaBtn.innerHTML = `${icon('layers')}<span>${activeSchema.bedcode_id} · ${activeSchema.name}</span>${icon('chevD')}`;
 
     clear(infoStrip);
     const cat = activeSchema.category || '';
     const catDoc = getHierarchyDoc(cat);
     infoStrip.appendChild(el('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
-      el('span', { class: 'chip', text: cat.replaceAll('/', ' › ') || 'Frame' }),
-      activeSchema.has_builder ? el('span', { class: 'chip ok', text: 'Zero-Hex Builder' }) : null,
       el('strong', { text: activeSchema.short_desc || catDoc.short || activeSchema.name }),
+      cat ? el('span', { class: 'muted mono', style: 'font-size:10.5px;', text: `(${cat.replaceAll('/', ' › ')})` }) : null,
     ]));
     if (activeSchema.long_desc) {
       infoStrip.appendChild(el('div', { class: 'muted', style: 'font-size:11px;margin-top:2px;', text: activeSchema.long_desc }));
@@ -374,8 +372,7 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
           el('div', { class: 'builder-field-meta' }, [
             el('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' }, [
               el('strong', { text: f.label || f.name }),
-              el('span', { class: 'chip', text: f.type }),
-              f.is_tlv ? el('span', { class: 'chip info', text: `TLV ${f.tlv_tag}` }) : null,
+              el('span', { class: 'muted mono', style: 'font-size:10px;', text: f.is_tlv ? `${f.type} · TLV ${f.tlv_tag}` : f.type }),
             ]),
             f.hint ? el('div', { class: 'muted', style: 'font-size:10.5px;margin-top:2px;', text: f.hint }) : null,
           ]),
@@ -663,7 +660,6 @@ export function createInjectView({ store, drivers, contextMenu, commands = null 
     el('label', { text: 'Interface' }), ifaceSel,
     el('label', { text: 'Mode' }), modeSel,
     el('label', { text: 'Protocol' }), schemaBtn, schemaSel,
-    endianChip,
     el('label', { text: 'Interval(ms)' }), intervalInp,
     el('label', { text: 'Count(0=∞)' }), countInp,
     buildBtn, sendOnceBtn, startBtn, stopBtn,
