@@ -1144,22 +1144,43 @@ static void *conn_thread_main(void *arg) {
             send_json(fd, 200, "OK", &sb);
             sb_free(&sb);
         }
+static void extract_query_param_decoded(const char *query, const char *key, char *out, size_t out_size) {
+    out[0] = '\0';
+    if (query == NULL || key == NULL || out_size == 0) return;
+    size_t klen = strlen(key);
+    const char *p = query;
+    while (*p != '\0') {
+        if ((p == query || p[-1] == '&') && strncmp(p, key, klen) == 0 && p[klen] == '=') {
+            const char *v = p + klen + 1;
+            size_t o = 0;
+            while (*v != '\0' && *v != '&' && o + 1 < out_size) {
+                if (*v == '%' && v[1] != '\0' && v[2] != '\0') {
+                    char hex[3] = { v[1], v[2], '\0' };
+                    char *end = NULL;
+                    long ch = strtol(hex, &end, 16);
+                    if (end == hex + 2) {
+                        out[o++] = (char)ch;
+                        v += 3;
+                        continue;
+                    }
+                } else if (*v == '+') {
+                    out[o++] = ' ';
+                    v++;
+                    continue;
+                }
+                out[o++] = *v++;
+            }
+            out[o] = '\0';
+            return;
+        }
+        p++;
+    }
+}
+
     } else if (strcmp(method, "GET") == 0 && strcmp(target, "/api/capture/conversation") == 0) {
         char a[64] = "", b[64] = "";
-        const char *qa = query ? strstr(query, "a=") : NULL;
-        const char *qb = query ? strstr(query, "b=") : NULL;
-        if (qa) {
-            qa += 2;
-            size_t i = 0;
-            while (qa[i] && qa[i] != '&' && i + 1 < sizeof(a)) { a[i] = qa[i]; i++; }
-            a[i] = '\0';
-        }
-        if (qb) {
-            qb += 2;
-            size_t i = 0;
-            while (qb[i] && qb[i] != '&' && i + 1 < sizeof(b)) { b[i] = qb[i]; i++; }
-            b[i] = '\0';
-        }
+        extract_query_param_decoded(query, "a", a, sizeof(a));
+        extract_query_param_decoded(query, "b", b, sizeof(b));
         uint64_t limit = parse_query_u64(query, "limit", 300);
         strbuf_t sb;
         sb_init(&sb);

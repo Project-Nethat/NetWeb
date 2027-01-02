@@ -120,25 +120,32 @@ export function collectTranslatablePacketItems(pkt) {
 
   function walk(node, path) {
     const here = path ? `${path} › ${node.name || node.layer || ''}` : (node.name || node.layer || '');
-    for (const f of node.fields || []) {
+    const fields = node.fields || [];
+    let lastIeTag = '';
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
       const valStr = String(f.value ?? '');
+      if (f.key === 'ie_tag') lastIeTag = valStr;
       const fLen = Number(f.length || 0);
       const fOff = Number(f.offset || 0);
+      const keyLow = String(f.key || '').toLowerCase();
+      const isDataField = keyLow.includes('data') || keyLow.includes('payload') || keyLow.includes('options') || keyLow === 'raw';
       let bytes = null;
-      if (isLikelyHexString(valStr)) {
+      if (isLikelyHexString(valStr) && (isDataField || /[a-fA-F]/.test(valStr) || valStr.replace(/\s+/g, '').length >= 6)) {
         bytes = hexToBytes(valStr);
-      } else if (fLen > 0 && fOff >= 0 && fOff + fLen <= pktBytes.length && String(f.key || '').includes('data')) {
+      } else if (fLen > 0 && fOff >= 0 && fOff + fLen <= pktBytes.length && isDataField) {
         bytes = pktBytes.slice(fOff, fOff + fLen);
       }
       if (bytes && bytes.length > 0) {
-        const tr = translateBytes(bytes, f.label || f.key || '');
+        const hint = `${f.label || f.key || ''} ${lastIeTag}`;
+        const tr = translateBytes(bytes, hint);
         if (isTlsOrSsh && f.key === 'payload') {
           tr.encrypted = true;
           tr.translatable = false;
           tr.status = `Encrypted (${proto})`;
         }
         items.push({
-          title: `${here} › ${f.label || f.key}`,
+          title: `${here} › ${lastIeTag && f.key === 'ie_data' ? `${lastIeTag} Data` : (f.label || f.key)}`,
           offset: fOff,
           length: bytes.length,
           hex: Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(' '),

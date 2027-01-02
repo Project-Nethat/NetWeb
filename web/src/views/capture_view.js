@@ -151,7 +151,16 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
       renderDump(store.getState().selectedPacket, store.getState().dumpFormat);
     });
 
-    for (const f of node.fields || []) {
+    const fields = node.fields || [];
+    for (let fi = 0; fi < fields.length; fi++) {
+      const f = fields[fi];
+      let ieHint = '';
+      for (let prev = fi - 1; prev >= 0; prev--) {
+        if (fields[prev].key === 'ie_tag') {
+          ieHint = String(fields[prev].value || '');
+          break;
+        }
+      }
       const frow = el('div', { class: 'tree-row' }, [
         el('span', { class: 'tree-key', text: `${f.label || f.key}:` }),
         el('span', { class: 'tree-val', text: String(f.value ?? '') }),
@@ -183,11 +192,11 @@ export function createCaptureView({ store, drivers, commands, contextMenu }) {
             icon: 'code',
             disabled: !fieldBytes || fieldBytes.length === 0,
             action: () => {
-              const tr = translateBytes(fieldBytes, f.label || f.key || '');
+              const tr = translateBytes(fieldBytes, `${f.label || f.key || ''} ${ieHint}`);
               openTranslateModal({
-                title: `Translate Element: ${f.label || f.key}`,
+                title: `Translate Element: ${ieHint ? `${ieHint} › ` : ''}${f.label || f.key}`,
                 items: [{
-                  title: `${node.name || node.layer || 'Node'} › ${f.label || f.key}`,
+                  title: `${node.name || node.layer || 'Node'} › ${ieHint ? `${ieHint} › ` : ''}${f.label || f.key}`,
                   offset: fOff,
                   length: fieldBytes.length,
                   hex: hexStr,
