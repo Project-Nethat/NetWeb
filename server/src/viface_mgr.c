@@ -450,6 +450,22 @@ static int is_pseudo_capture_iface(const char *name) {
     return 0;
 }
 
+static int is_pseudo_capture_device(const char *name) {
+    if (name == NULL) return 0;
+    if (strcmp(name, "dbus-system") == 0 ||
+        strcmp(name, "dbus-session") == 0 ||
+        strcmp(name, "bluetooth-monitor") == 0 ||
+        strcmp(name, "nflog") == 0 ||
+        strcmp(name, "nfqueue") == 0 ||
+        strcmp(name, "any") == 0) {
+        return 1;
+    }
+    if (strncmp(name, "bluetooth", 9) == 0 && isdigit((unsigned char)name[9])) {
+        return 1;
+    }
+    return 0;
+}
+
 int viface_mgr_set_state(viface_mgr_t *vm,
                          const char *name,
                          int up,
@@ -457,6 +473,12 @@ int viface_mgr_set_state(viface_mgr_t *vm,
                          size_t errbuf_size) {
     if (!is_valid_ifname(name)) {
         snprintf(errbuf, errbuf_size, "invalid interface name");
+        return -1;
+    }
+    if (is_pseudo_capture_device(name)) {
+        snprintf(errbuf, errbuf_size,
+                 "'%s' is a capture-only bus/pseudo-device, not an 'ip link' network interface — start capture directly on it.",
+                 name);
         return -1;
     }
     if (is_pseudo_capture_iface(name)) {
@@ -490,6 +512,12 @@ int viface_mgr_rename(viface_mgr_t *vm,
                       size_t errbuf_size) {
     if (!is_valid_ifname(old_name) || !is_valid_ifname(new_name)) {
         snprintf(errbuf, errbuf_size, "invalid interface name (1-15 alphanumeric/._- chars)");
+        return -1;
+    }
+    if (is_pseudo_capture_device(old_name)) {
+        snprintf(errbuf, errbuf_size,
+                 "'%s' is a capture-only bus/pseudo-device and cannot be renamed.",
+                 old_name);
         return -1;
     }
     if (is_pseudo_capture_iface(old_name)) {
