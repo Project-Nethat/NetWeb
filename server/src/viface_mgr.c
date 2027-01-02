@@ -348,6 +348,13 @@ int viface_mgr_create(viface_mgr_t *vm,
         char *cmd[] = {"iw", "dev", (char *)spec->parent, "interface", "add",
                        (char *)spec->name, "type", "monitor", NULL};
         if (run_cmd(cmd, errbuf, errbuf_size) != 0) {
+            if (strstr(errbuf, "(-23)") != NULL ||
+                strstr(errbuf, "Too many open files") != NULL) {
+                snprintf(errbuf, errbuf_size,
+                         "Wi-Fi radio reached its maximum virtual interface limit (kernel -ENFILE / -23). "
+                         "Your adapter already has active interfaces (e.g. wlp1s0 + mon0); "
+                         "use the existing monitor interface or delete an unused virtual interface first.");
+            }
             return -1;
         }
 
